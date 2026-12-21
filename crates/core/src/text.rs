@@ -1,0 +1,317 @@
+//! 文本工具：不引入 regex，足够用的轻量判断。
+
+pub fn count_occurrences(hay: &str, needle: &str) -> usize {
+    if needle.is_empty() {
+        return 0;
+    }
+    let mut n = 0;
+    let mut start = 0;
+    while let Some(pos) = hay[start..].find(needle) {
+        n += 1;
+        start += pos + needle.len();
+    }
+    n
+}
+
+pub fn has_any(hay: &str, words: &[&str]) -> bool {
+    words.iter().any(|w| hay.contains(w))
+}
+
+pub fn matched_words(hay: &str, words: &[&str]) -> Vec<String> {
+    words.iter().filter(|w| hay.contains(**w)).map(|w| w.to_string()).collect()
+}
+
+const FILE_EXTS: &[&str] = &[
+    ".rs", ".ts", ".tsx", ".js", ".jsx", ".py", ".json", ".md", ".toml", ".yaml", ".yml", ".html",
+    ".css", ".swift", ".go", ".java", ".kt", ".c", ".cpp", ".h", ".sh", ".sql", ".xml", ".txt",
+    ".lock", ".vue", ".dart", ".rb", ".php",
+];
+
+/// 是否引用了文件/目录（路径或带扩展名的文件名）
+pub fn has_path_ref(s: &str) -> bool {
+    if s.contains("~/") || s.contains("/Users/") || s.contains("/home/") || s.contains("./") || s.contains("../") {
+        return true;
+    }
+    let bytes = s.as_bytes();
+    for ext in FILE_EXTS {
+        let mut start = 0;
+        while let Some(pos) = s[start..].find(ext) {
+            let abs = start + pos;
+            // 扩展名前必须紧挨字母/数字/下划线，排除句尾的 "..." 之类
+            if abs > 0 {
+                let prev = bytes[abs - 1];
+                if prev.is_ascii_alphanumeric() || prev == b'_' || prev == b'-' || prev >= 0x80 {
+                    // 扩展名后不能是字母（避免 "list." 误判）
+                    let after = abs + ext.len();
+                    if after >= bytes.len() || !bytes[after].is_ascii_alphabetic() {
+                        return true;
+                    }
+                }
+            }
+            start += pos + ext.len();
+        }
+    }
+    false
+}
+
+pub fn has_code(s: &str) -> bool {
+    s.contains("```")
+        || s.contains("\nfn ")
+        || s.contains("\ndef ")
+        || s.contains("\nclass ")
+        || s.contains("\nconst ")
+        || s.contains("\nimport ")
+        || s.contains("\nfunction ")
+        || s.contains("\nlet ")
+        || s.contains("\nreturn ")
+}
+
+const ACCEPTANCE_WORDS: &[&str] = &[
+    "期望", "应该", "必须", "不要", "不能", "测试", "验收", "预期", "确保", "要求", "需要", "应该",
+    "should", "must", "expect", "test", "don't", "do not", "verify",
+];
+
+pub fn has_acceptance(s: &str) -> bool {
+    let lower = s.to_lowercase();
+    ACCEPTANCE_WORDS.iter().any(|w| lower.contains(w))
+}
+
+pub fn is_large_task(s: &str) -> bool {
+    let chars = s.chars().count();
+    if chars <= 500 {
+        return false;
+    }
+    let connectors = count_occurrences(s, "然后") + count_occurrences(s, "并且") + count_occurrences(s, "同时") + count_occurrences(s, "另外");
+    let bullets = s.lines().filter(|l| l.trim_start().starts_with('-') || l.trim_start().starts_with('*') || {
+        let t = l.trim_start();
+        t.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) && t.contains(". ")
+    }).count();
+    connectors + bullets >= 2
+}
+
+const CORRECTION_WORDS: &[&str] = &[
+    "不对", "不是这样", "不是这个", "不是我要的", "搞错", "做错", "错了", "你没有", "你没", "我说的是", "我要的是",
+    "为什么还是", "还是不行", "还是没", "没用", "不对劲", "重来", "重新来", "重新做", "重做", "再试一次", "再来一次",
+    "not what", "wrong", "still not", "instead",
+];
+
+const CHANGE_WORDS: &[&str] = &["另外", "改成", "再加", "现在不要", "换个", "算了", "不用了", "改为", "换成", "顺便", "对了"];
+
+pub fn correction_words(s: &str) -> Vec<String> {
+    matched_words(s, CORRECTION_WORDS)
+}
+
+pub fn change_words(s: &str) -> Vec<String> {
+    matched_words(s, CHANGE_WORDS)
+}
+
+const SELF_CORRECTION_WORDS: &[&str] = &["抱歉", "我刚才", "错了，", "sorry", "my mistake", "actually,", "wait,", "让我重新"];
+
+pub fn self_corrections(s: &str) -> usize {
+    SELF_CORRECTION_WORDS.iter().map(|w| count_occurrences(s, w)).sum()
+}
+
+const GREETINGS: &[&str] = &["hi", "hello", "hey", "在吗", "在么", "你好", "test", "测试", "继续", "continue", "go on", "ok", "好的", "嗯", "是的", "对"];
+
+/// 寒暄 / 确认 / 让模型继续：这类输入不算返工
+pub fn is_greeting(s: &str) -> bool {
+    let t = s.trim().to_lowercase();
+    if t.is_empty() {
+        return true;
+    }
+    if t.chars().count() <= 6 && GREETINGS.iter().any(|g| t == *g || t.contains(g)) {
+        return true;
+    }
+    t.chars().count() <= 3
+}
+
+pub fn truncate(s: &str, max_chars: usize) -> String {
+    let mut out: String = s.chars().take(max_chars).collect();
+    if s.chars().count() > max_chars {
+        out.push('…');
+    }
+    out
+}
+
+/// 把多行压成单行，便于在表格里展示
+pub fn one_line(s: &str) -> String {
+    let mut out = String::new();
+    for (i, line) in s.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+/// 绝对路径脱敏：/Users/<name>/x → ~/x，/home/<name>/x → ~/x
+pub fn redact_paths(s: &str) -> String {
+    let mut out = s.to_string();
+    for prefix in ["/Users/", "/home/"] {
+        let mut result = String::new();
+        let mut rest = out.as_str();
+        while let Some(pos) = rest.find(prefix) {
+            result.push_str(&rest[..pos]);
+            let after = &rest[pos + prefix.len()..];
+            match after.find('/') {
+                Some(slash) => {
+                    result.push('~');
+                    rest = &after[slash..];
+                }
+                None => {
+                    result.push('~');
+                    rest = "";
+                }
+            }
+        }
+        result.push_str(rest);
+        out = result;
+    }
+    out
+}
+
+pub fn basename(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string())
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// ISO 8601 → epoch ms（支持 "2026-12-21T10:00:00.123Z" 与带偏移的写法，精度到毫秒）
+pub fn iso_to_ms(s: &str) -> Option<i64> {
+    let s = s.trim();
+    if s.len() < 19 {
+        return None;
+    }
+    let b = s.as_bytes();
+    let num = |a: usize, z: usize| -> Option<i64> { s.get(a..z)?.parse::<i64>().ok() };
+    let year = num(0, 4)?;
+    let month = num(5, 7)?;
+    let day = num(8, 10)?;
+    let hour = num(11, 13)?;
+    let min = num(14, 16)?;
+    let sec = num(17, 19)?;
+    let mut ms = 0i64;
+    let mut offset_ms = 0i64;
+    let mut idx = 19;
+    let bytes_len = b.len();
+    if idx < bytes_len && b[idx] == b'.' {
+        let mut frac = String::new();
+        idx += 1;
+        while idx < bytes_len && b[idx].is_ascii_digit() {
+            frac.push(b[idx] as char);
+            idx += 1;
+        }
+        let frac3: String = frac.chars().take(3).collect();
+        if !frac3.is_empty() {
+            ms = frac3.parse::<i64>().ok()? * 10i64.pow(3 - frac3.len() as u32);
+        }
+    }
+    if idx < bytes_len && (b[idx] == b'+' || b[idx] == b'-') {
+        let sign = if b[idx] == b'-' { -1 } else { 1 };
+        let oh = num(idx + 1, idx + 3)?;
+        let om = num(idx + 4, idx + 6)?;
+        offset_ms = sign * (oh * 3600 + om * 60) * 1000;
+    }
+    let days = days_from_civil(year, month, day);
+    Some(((days * 24 + hour) * 60 + min) * 60 * 1000 + sec * 1000 + ms - offset_ms)
+}
+
+/// Howard Hinnant 的 civil_from_days 逆运算
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+/// epoch ms → 本地时区 "YYYY-MM-DD HH:MM"
+pub fn fmt_datetime(ms: i64) -> String {
+    let local = ms + local_offset_ms(ms);
+    let secs = local.div_euclid(1000);
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", y, m, d, rem / 3600, (rem % 3600) / 60)
+}
+
+/// 某一时刻的本地时区偏移（毫秒），通过 libc::localtime_r 取得
+fn local_offset_ms(at_ms: i64) -> i64 {
+    #[cfg(unix)]
+    {
+        let t: libc::time_t = (at_ms.div_euclid(1000)) as libc::time_t;
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        let ok = unsafe { libc::localtime_r(&t, &mut tm) };
+        if ok.is_null() {
+            return 0;
+        }
+        return (tm.tm_gmtoff as i64) * 1000;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = at_ms;
+        0
+    }
+}
+
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+pub fn fmt_duration(ms: Option<u64>) -> String {
+    match ms {
+        None => "-".to_string(),
+        Some(ms) if ms < 60_000 => format!("{}s", ms / 1000),
+        Some(ms) if ms < 3_600_000 => format!("{}m{:02}s", ms / 60_000, (ms % 60_000) / 1000),
+        Some(ms) => format!("{}h{:02}m", ms / 3_600_000, (ms % 3_600_000) / 60_000),
+    }
+}
+
+pub fn fmt_tokens(n: u64) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        format!("{:.1}k", n as f64 / 1_000.0)
+    } else {
+        n.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iso() {
+        assert_eq!(iso_to_ms("2024-01-01T00:00:00Z"), Some(1704067200000));
+        assert_eq!(iso_to_ms("2026-12-21T10:00:00.123Z"), iso_to_ms("2026-12-21T18:00:00.123+08:00"));
+    }
+
+    #[test]
+    fn paths() {
+        assert!(has_path_ref("改一下 crates/core/src/lib.rs"));
+        assert!(has_path_ref("看 ~/Workspace 下的文件"));
+        assert!(!has_path_ref("这样就行了."));
+        assert_eq!(redact_paths("/Users/dsjerry/Workspace/x"), "~/Workspace/x");
+    }
+}

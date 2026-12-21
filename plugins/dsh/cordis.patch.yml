@@ -1,0 +1,10 @@
+# 本 bundle 的 patch 层：注册 PromptLens 的 Host 插件。
+# 插件只负责找到 prompt-lens 二进制、转发 /prompt-lens 命令并渲染摘要；
+# 可选 config：
+#   bin:        prompt-lens 可执行文件路径（默认依次找仓库 target/release、~/.cargo/bin、PATH）
+#   since:      默认时间范围（默认 all）
+#   timeoutMs:  单次调用超时（默认 60000）
+- insert:
+    - id: prompt-lens-host
+      name: '@local/dsh-prompt-lens'
+      config: {}

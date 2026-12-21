@@ -1,0 +1,16 @@
+[package]
+name = "prompt-lens-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "prompt-lens"
+path = "src/main.rs"
+
+[dependencies]
+prompt-lens-core = { workspace = true }
+prompt-lens-adapters = { workspace = true }
+clap = { workspace = true }
+anyhow = { workspace = true }
+serde_json = { workspace = true }
