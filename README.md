@@ -2,7 +2,7 @@
 
 跨 CLI 的 AI 协作质量诊断器（Rust）。扫描本机 DSH / OpenCode / Claude Code / Codex CLI / Gemini CLI / Cursor 的历史会话，把每一轮「用户指令 + 模型回答 + 工具结果」作为分析单元，输出确定性指标、疑似返工归因和报告；可选调用本机无头 agent 做逐轮评审并生成改写建议。
 
-> 状态：M1 完成（扫描 + 指标 + 规则归因 + 报告）；M2 评审流程已接入 `claude -p` / `codex exec` / `dsh headless`，并提供不调用模型的规则提炼与导出（`rules`）；M4 的扩展适配器（Codex / Gemini CLI / Cursor，后两者为 best-effort）与实时入口（`hook` / `suggest` / `init` / `uninstall`）已实现。
+> 状态：M0–M4 已实现（DSH / OpenCode / Claude Code / Codex 适配 + Gemini CLI / Cursor best-effort；`dsh headless` 评审与 `rules` 导出；实时 `hook` / `suggest` / `init` / `uninstall`；DSH 与 OpenCode 插件桥接；CI 与基准）。仍需真实环境验证的项见 `docs/plan/05-实施计划.md` 进度更新。
 
 ## 构建与运行
 
