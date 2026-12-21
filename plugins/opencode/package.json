@@ -1,0 +1,22 @@
+{
+  "name": "@local/opencode-prompt-lens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PromptLens 的 OpenCode 插件桥接：把每轮会话摘要追加到 ~/.prompt-lens/inbox，供 prompt-lens suggest 读取。",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/plugin.test.mjs"
+  }
+}

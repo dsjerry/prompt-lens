@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: ['22']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      # plugins/dsh 的测试会遍历 ~/.dsh/sessions；CI 上先建空目录，避免 ENOENT
+      - name: Prepare DSH sessions dir for plugin test
+        run: mkdir -p "$HOME/.dsh/sessions"
+
+      - name: Cargo test
+        run: cargo test --workspace --locked
+
+      - name: Cargo build release
+        run: cargo build --release --locked
+
+      - name: Check bench script syntax
+        run: bash -n scripts/bench.sh
+
+      - name: OpenCode plugin tests
+        working-directory: plugins/opencode
+        run: node --test test/plugin.test.mjs
+
+      - name: DSH plugin tests
+        working-directory: plugins/dsh
+        run: node --test test/plugin.test.mjs test/client.test.mjs
