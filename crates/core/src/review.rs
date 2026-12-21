@@ -257,6 +257,7 @@ pub fn parse_output(raw: &str) -> Result<ReviewOutput, String> {
 pub fn run_with_timeout(program: &str, args: &[String], timeout_secs: u64) -> Result<String, String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
     let mut child = Command::new(program)
         .args(args)
@@ -274,14 +275,29 @@ pub fn run_with_timeout(program: &str, args: &[String], timeout_secs: u64) -> Re
         buf
     });
     let mut stderr = child.stderr.take();
+    // 增量收集 stderr，超时被杀时也能把已输出部分带进错误信息，便于判断是环境问题还是卡住。
+    let stderr_buf: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+    let stderr_writer = Arc::clone(&stderr_buf);
     let err_reader = std::thread::spawn(move || {
         let mut buf = String::new();
         if let Some(s) = stderr.as_mut() {
-            let _ = s.read_to_string(&mut buf);
+            let mut chunk = [0u8; 4096];
+            loop {
+                match s.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let part = String::from_utf8_lossy(&chunk[..n]).into_owned();
+                        buf.push_str(&part);
+                        if let Ok(mut shared) = stderr_writer.lock() {
+                            shared.push_str(&part);
+                        }
+                    }
+                }
+            }
         }
         buf
     });
-    let err_tail = |e: String| -> String {
+    let err_tail = |e: &str| -> String {
         let t = e.trim();
         if t.is_empty() {
             String::new()
@@ -296,7 +312,7 @@ pub fn run_with_timeout(program: &str, args: &[String], timeout_secs: u64) -> Re
             Ok(Some(status)) => {
                 let out = reader.join().unwrap_or_default();
                 let err = err_reader.join().unwrap_or_default();
-                return if status.success() { Ok(out) } else { Err(format!("{program} 退出码 {status}{}", err_tail(err))) };
+                return if status.success() { Ok(out) } else { Err(format!("{program} 退出码 {status}{}", err_tail(&err))) };
             }
             Ok(None) => {}
             Err(e) => return Err(format!("等待 {program} 失败: {e}")),
@@ -304,7 +320,15 @@ pub fn run_with_timeout(program: &str, args: &[String], timeout_secs: u64) -> Re
         if start.elapsed() > Duration::from_secs(timeout_secs) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!("{program} 超时（{timeout_secs}s）"));
+            // 给 stderr 读取线程一点时间，把子进程超时前已写出的内容收进共享缓冲。
+            for _ in 0..10 {
+                if stderr_buf.lock().map(|b| !b.trim().is_empty()).unwrap_or(false) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let partial = stderr_buf.lock().map(|b| b.clone()).unwrap_or_default();
+            return Err(format!("{program} 超时（{timeout_secs}s）{}", err_tail(&partial)));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -537,6 +561,20 @@ mod tests {
         let err = run_with_timeout(&script.to_string_lossy(), &[], 5).unwrap_err();
         assert!(err.contains("退出码"));
         assert!(err.contains("boom detail"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_error_includes_partial_stderr() {
+        let dir = tmp_dir("fake-timeout");
+        let script = write_exec(
+            &dir,
+            "fake-timeout",
+            "#!/bin/sh\necho 'warming up before hang' >&2\nsleep 5\n",
+        );
+        let err = run_with_timeout(&script.to_string_lossy(), &[], 1).unwrap_err();
+        assert!(err.contains("超时（1s）"), "err={err}");
+        assert!(err.contains("warming up before hang"), "err={err}");
     }
 
     #[test]
