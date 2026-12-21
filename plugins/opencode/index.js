@@ -245,8 +245,10 @@ function createBridge(config, ctxInfo) {
     const info = isObj(safeGet(meta, 'info')) ? safeGet(meta, 'info') : meta
     const project = safeGet(info, 'project')
     const projectObj = isObj(project) ? project : null
+    const location = isObj(safeGet(info, 'location')) ? safeGet(info, 'location') : null
     const cwd = firstStr(
       safeGet(info, 'directory'),
+      location ? safeGet(location, 'directory') : '',
       safeGet(info, 'cwd'),
       safeGet(info, 'worktree'),
       safeGet(info, 'path'),
@@ -588,7 +590,7 @@ function createBridge(config, ctxInfo) {
       if (text) setUserPrompt(state, messageID, text)
       return
     }
-    if (type === 'session.inbox.delivered') {
+    if (type === 'session.inbox.delivered' || type === 'session.inbox.enqueued') {
       const item = firstObj(safeGet(propsObj, 'item'), propsObj)
       const payload = firstObj(safeGet(item, 'payload'), item)
       const text = firstStr(safeGet(payload, 'text'), safeGet(propsObj, 'text'))
@@ -642,7 +644,9 @@ function createBridge(config, ctxInfo) {
         handleSessionEvent(type, props, event, now)
         return
       }
-      if (type === 'session.idle' || type === 'session.ended' || type === 'session.error') {
+      if (type === 'session.idle' || type === 'session.ended' || type === 'session.error' ||
+          type === 'session.execution.succeeded' || type === 'session.execution.failed' ||
+          type === 'session.execution.interrupted') {
         const id = extractSessionId(props, lastSessionId, null)
         const state = id ? sessions.get(id) || getSession(id, props, now) : null
         if (state) flushState(state, now)
@@ -685,7 +689,7 @@ function createBridge(config, ctxInfo) {
       }
       if (type.startsWith('session.next.') || type.startsWith('session.text.') ||
           type === 'session.prompt.admitted' || type === 'session.inbox.delivered' ||
-          type.startsWith('session.tool.')) {
+          type === 'session.inbox.enqueued' || type.startsWith('session.tool.')) {
         handleStreamEvent(type, props, now)
         return
       }
@@ -826,7 +830,141 @@ export async function PromptLensPlugin(input, options) {
   }
 }
 
+/**
+ * OpenCode 插件 API V2（v2.4.5 起）入口：默认描述符的 `setup(ctx)`。
+ *
+ * 真实 v2.4.5 运行时提供的 ctx：
+ *   - `ctx.location.directory`：当前项目目录
+ *   - `ctx.event.subscribe({ signal })`：异步迭代事件 `{ type, data }`
+ *   - `ctx.session.hook('prompt', cb)`：用户提示 `{ sessionID, messageID, prompt: { text }, delivery }`
+ *   - `ctx.tool.hook('execute.after', cb)`：工具执行结果 `{ sessionID, messageID, id, tool, status, result|error }`
+ * setup 返回 dispose 函数（中止订阅并注销 hook）。
+ */
+export async function setupPromptLensV2(ctx) {
+  const ctxObj = isObj(ctx) ? ctx : {}
+  const location = isObj(safeGet(ctxObj, 'location')) ? safeGet(ctxObj, 'location') : null
+  const cwd = firstStr(
+    location ? safeGet(location, 'directory') : '',
+    safeGet(ctxObj, 'directory'),
+  )
+  const project = (() => {
+    const p = location ? safeGet(location, 'project') : null
+    if (isObj(p)) return firstStr(safeGet(p, 'name'), safeGet(p, 'title'))
+    return asStr(p)
+  })() || basenameOf(cwd)
+
+  let hooks
+  try {
+    const config = normalizeConfig(ctxObj, ctxObj)
+    hooks = await PromptLensPlugin({ directory: cwd, project }, config)
+  } catch {
+    hooks = await PromptLensPlugin({}, { realtime: false })
+  }
+  if (!hooks) return async () => {}
+
+  const controller = new AbortController()
+  let promptRegistration = null
+  let toolRegistration = null
+  let consuming = null
+  let disposed = false
+
+  try {
+    if (ctxObj.session && typeof ctxObj.session.hook === 'function') {
+      promptRegistration = await ctxObj.session.hook('prompt', async (properties) => {
+        if (disposed) return
+        try {
+          await hooks.event({ event: { type: 'session.next.prompt.admitted', properties } })
+        } catch {
+          /* 吞掉 */
+        }
+      })
+    }
+  } catch {
+    /* 吞掉：prompt hook 不可用不影响事件订阅 */
+  }
+
+  try {
+    if (ctxObj.tool && typeof ctxObj.tool.hook === 'function') {
+      toolRegistration = await ctxObj.tool.hook('execute.after', async (payload) => {
+        if (disposed) return
+        try {
+          const p = isObj(payload) ? payload : {}
+          const status = firstStr(safeGet(p, 'status'))
+          const hasError = safeGet(p, 'error') !== undefined && safeGet(p, 'error') !== null && safeGet(p, 'error') !== false && safeGet(p, 'error') !== ''
+          const failed = status === 'error' || status === 'failed' || status === 'failure' || hasError
+          await hooks.event({
+            event: {
+              type: failed ? 'session.tool.failed' : 'session.tool.success',
+              properties: {
+                sessionID: safeGet(p, 'sessionID'),
+                assistantMessageID: safeGet(p, 'messageID'),
+                id: firstStr(safeGet(p, 'id'), safeGet(p, 'callID'), safeGet(p, 'callId')),
+                tool: safeGet(p, 'tool'),
+                status: status || (failed ? 'error' : 'completed'),
+              },
+            },
+          })
+        } catch {
+          /* 吞掉 */
+        }
+      })
+    }
+  } catch {
+    /* 吞掉：tool hook 不可用不影响事件订阅 */
+  }
+
+  if (ctxObj.event && typeof ctxObj.event.subscribe === 'function') {
+    consuming = (async () => {
+      try {
+        for await (const input of ctxObj.event.subscribe({ signal: controller.signal })) {
+          if (disposed || controller.signal.aborted) break
+          if (!isObj(input)) continue
+          try {
+            // v2 事件形状 { type, data }：直接交给桥接层（同时兼容 properties/event 包裹）
+            await hooks.event(input)
+          } catch {
+            /* 吞掉 */
+          }
+        }
+      } catch {
+        /* 订阅失败或 abort 后结束都吞掉 */
+      }
+    })()
+  }
+
+  return async () => {
+    if (disposed) return
+    disposed = true
+    try {
+      controller.abort()
+    } catch {
+      /* 吞掉 */
+    }
+    try {
+      await promptRegistration?.dispose?.()
+    } catch {
+      /* 吞掉 */
+    }
+    try {
+      await toolRegistration?.dispose?.()
+    } catch {
+      /* 吞掉 */
+    }
+    try {
+      await consuming
+    } catch {
+      /* 吞掉 */
+    }
+    try {
+      await hooks.dispose?.()
+    } catch {
+      /* 吞掉 */
+    }
+  }
+}
+
 export default {
   id: 'prompt-lens-opencode',
   server: PromptLensPlugin,
+  setup: setupPromptLensV2,
 }

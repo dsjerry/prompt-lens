@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import defaultDescriptor, { PromptLensPlugin } from '../index.js'
+import defaultDescriptor, { PromptLensPlugin, setupPromptLensV2 } from '../index.js'
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-lens-opencode-'))
@@ -331,4 +331,146 @@ test('兼容 V2 流式事件与 data 字段形状', async (t) => {
   assert.equal(ev.assistantText, '正在处理完成')
   assert.equal(ev.toolCalls, 1)
   assert.equal(ev.toolErrors, 1)
+})
+
+test('V2 setup(ctx)：真实 v2.4.5 入口注册 prompt/tool hook 并订阅事件写 inbox', async (t) => {
+  const home = tempDir(t)
+  withEnv(t, 'PROMPT_LENS_HOME', home)
+
+  const hooksRegistered = {}
+  const pending = []
+  const waiters = []
+  let closed = false
+  const push = (ev) => {
+    if (waiters.length > 0) waiters.shift()({ value: ev, done: false })
+    else pending.push(ev)
+  }
+  const close = () => {
+    closed = true
+    while (waiters.length > 0) waiters.shift()({ done: true })
+  }
+  const ctx = {
+    app: { name: 'cli', version: '2.4.5' },
+    location: { directory: '/Users/alice/Workspace/v2demo', project: { name: 'v2prod' } },
+    options: {},
+    session: {
+      hook: async (name, cb) => {
+        hooksRegistered[`session:${name}`] = cb
+        return { dispose: () => { hooksRegistered[`session:${name}:disposed`] = true } }
+      },
+    },
+    tool: {
+      hook: async (name, cb) => {
+        hooksRegistered[`tool:${name}`] = cb
+        return { dispose: () => { hooksRegistered[`tool:${name}:disposed`] = true } }
+      },
+    },
+    event: {
+      subscribe: (opts) => {
+        hooksRegistered.subscribeSignal = opts?.signal
+        if (opts?.signal) {
+          opts.signal.addEventListener('abort', close, { once: true })
+        }
+        return {
+          [Symbol.asyncIterator]() {
+            return {
+              next() {
+                if (pending.length > 0) return Promise.resolve({ value: pending.shift(), done: false })
+                if (closed) return Promise.resolve({ done: true })
+                return new Promise((resolve) => waiters.push(resolve))
+              },
+              return() {
+                close()
+                return Promise.resolve({ done: true })
+              },
+            }
+          },
+        }
+      },
+    },
+  }
+
+  assert.equal(typeof defaultDescriptor.setup, 'function')
+  assert.equal(defaultDescriptor.setup, setupPromptLensV2)
+  const dispose = await setupPromptLensV2(ctx)
+  assert.equal(typeof hooksRegistered['session:prompt'], 'function')
+  assert.equal(typeof hooksRegistered['tool:execute.after'], 'function')
+  assert.ok(hooksRegistered.subscribeSignal instanceof AbortSignal)
+
+  const sid = 'ses_v2real'
+  const emit = async (ev) => {
+    push(ev)
+    await new Promise((r) => setTimeout(r, 5))
+  }
+
+  // prompt 由 ctx.session.hook('prompt') 提供真实 v2 形状
+  await hooksRegistered['session:prompt']({
+    sessionID: sid,
+    messageID: 'msg_u1',
+    prompt: { text: '只回复 OK，不要调用工具', files: [] },
+    delivery: 'steer',
+  })
+  await emit({ type: 'session.execution.started', data: { sessionID: sid } })
+  await emit({ type: 'session.text.started', data: { sessionID: sid, assistantMessageID: 'msg_a1', ordinal: 0 } })
+  await emit({ type: 'session.text.delta', data: { sessionID: sid, assistantMessageID: 'msg_a1', ordinal: 0, delta: 'O' } })
+  await emit({ type: 'session.text.delta', data: { sessionID: sid, assistantMessageID: 'msg_a1', ordinal: 0, delta: 'K' } })
+  await emit({ type: 'session.text.ended', data: { sessionID: sid, assistantMessageID: 'msg_a1', ordinal: 0, text: 'OK' } })
+  // 工具 hook 与事件流同 id，应去重只算一次
+  await hooksRegistered['tool:execute.after']({
+    sessionID: sid,
+    messageID: 'msg_a1',
+    id: 'call_1',
+    tool: 'read',
+    status: 'completed',
+    input: {},
+    result: { output: 'ok' },
+  })
+  await emit({ type: 'session.tool.success', data: { sessionID: sid, assistantMessageID: 'msg_a1', id: 'call_1', content: [] } })
+  await hooksRegistered['tool:execute.after']({
+    sessionID: sid,
+    messageID: 'msg_a1',
+    id: 'call_2',
+    tool: 'bash',
+    status: 'error',
+    input: {},
+    error: { message: 'exit 1' },
+  })
+  await emit({ type: 'session.execution.succeeded', data: { sessionID: sid } })
+
+  const file = path.join(home, 'inbox', `${sid}.jsonl`)
+  for (let i = 0; i < 100 && !fs.existsSync(file); i += 1) {
+    await new Promise((r) => setTimeout(r, 5))
+  }
+  assert.ok(fs.existsSync(file), 'V2 setup 应写入 inbox jsonl')
+  const lines = readJsonl(file)
+  assert.equal(lines.length, 1)
+  const ev = lines[0]
+  assert.deepEqual(Object.keys(ev), [
+    'ts',
+    'sessionId',
+    'source',
+    'project',
+    'cwd',
+    'turn',
+    'userPrompt',
+    'assistantText',
+    'toolCalls',
+    'toolErrors',
+    'durationMs',
+  ])
+  assert.equal(ev.sessionId, sid)
+  assert.equal(ev.source, 'opencode')
+  assert.equal(ev.project, 'v2prod')
+  assert.equal(ev.cwd, '~/Workspace/v2demo')
+  assert.equal(ev.turn, 1)
+  assert.equal(ev.userPrompt, '只回复 OK，不要调用工具')
+  assert.equal(ev.assistantText, 'OK')
+  assert.equal(ev.toolCalls, 2)
+  assert.equal(ev.toolErrors, 1)
+  assert.equal(typeof ev.durationMs, 'number')
+
+  await dispose()
+  assert.equal(hooksRegistered.subscribeSignal.aborted, true)
+  assert.equal(hooksRegistered['session:prompt:disposed'], true)
+  assert.equal(hooksRegistered['tool:execute.after:disposed'], true)
 })
