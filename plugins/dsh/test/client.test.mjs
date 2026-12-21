@@ -12,7 +12,7 @@ async function loadClient({ withPrimitives = true } = {}) {
   const react = {
     useMemo: (fn) => fn(),
     useState: (v) => [v, () => {}],
-    useCallback: (fn) => () => fn,
+    useCallback: (fn) => fn,
     useRef: (v) => ({ current: v }),
     useEffect: () => {},
   }
@@ -97,4 +97,60 @@ test('拿不到 primitives 时退化为纯文本块，不报错', async () => {
   const tree = registered.component({ node: { name: 'prompt-lens', args: null, outcome: { kind: 'success', text: '标题\n正文' } } })
   assert.equal(find(tree, 'MarkdownText'), null)
   assert.match(texts(tree), /正文/)
+})
+
+function withNavigator(t, value) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, writable: true, value })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'navigator', original)
+    else delete globalThis.navigator
+  })
+}
+
+test('结果卡片提供复制按钮：优先 clipboard.writeText，复制结果文本', async (t) => {
+  const calls = []
+  withNavigator(t, { clipboard: { writeText: async (text) => { calls.push(text) } } })
+  const { registered } = await loadClient()
+  const node = {
+    name: 'prompt-lens',
+    args: 'rules claude',
+    outcome: {
+      kind: 'success',
+      text: 'PromptLens · 规则片段（claude）\n已写入：/tmp/rules-claude.md\n\n- 先复述需求\n- 补充验收测试',
+    },
+  }
+  const tree = registered.component({ node })
+  const button = find(tree, 'button')
+  assert.ok(button, '结果卡片应渲染复制按钮')
+  assert.match(texts(button), /复制/)
+  assert.equal(button.props.type, 'button')
+  button.props.onClick()
+  await Promise.resolve()
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0], node.outcome.text)
+  // 规则/建议卡片仍保留 MarkdownText 渲染
+  assert.ok(find(tree, 'MarkdownText'))
+  // 运行中不显示复制按钮
+  const running = registered.component({ node: { name: 'prompt-lens', args: null, outcome: null } })
+  assert.equal(find(running, 'button'), null)
+})
+
+test('复制失败静默降级：无 clipboard 或 writeText 拒绝时不抛错', async (t) => {
+  const { registered } = await loadClient()
+  const node = {
+    name: 'prompt-lens',
+    args: 'suggest',
+    outcome: { kind: 'success', text: 'PromptLens · 最近一轮建议\n\n1. 先复述需求' },
+  }
+
+  withNavigator(t, {})
+  const noClipboard = registered.component({ node })
+  assert.doesNotThrow(() => find(noClipboard, 'button').props.onClick())
+
+  withNavigator(t, { clipboard: { writeText: () => Promise.reject(new Error('denied')) } })
+  const rejected = registered.component({ node })
+  assert.doesNotThrow(() => find(rejected, 'button').props.onClick())
+  await Promise.resolve()
+  await Promise.resolve()
 })

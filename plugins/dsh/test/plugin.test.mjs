@@ -108,3 +108,290 @@ test('resolveBin 优先使用 config.bin', (t) => {
   assert.equal(resolveBin({ bin: fake }), fake)
   assert.equal(resolveBin({ bin: '' }), resolveBin({}))
 })
+
+// ---------------------------------------------------------------------------
+// M4：实时事件 → inbox、设置项、suggest / rules
+// ---------------------------------------------------------------------------
+
+function setEnv(t, updates) {
+  const saved = new Map()
+  for (const [key, value] of Object.entries(updates)) {
+    saved.set(key, process.env[key])
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  t.after(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+}
+
+function makeTemp(t, prefix = 'pl-test-') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+function shq(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`
+}
+
+function writeFakeCli(t, body) {
+  const dir = makeTemp(t, 'pl-bin-')
+  const file = path.join(dir, 'prompt-lens')
+  fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  return { file, dir }
+}
+
+function createFakeHostCtx() {
+  const listeners = []
+  const ctx = {
+    effect(gen) {
+      const it = gen()
+      let step = it.next()
+      while (!step.done) step = it.next()
+    },
+    commands: { register: () => () => {} },
+    on(name, fn) {
+      listeners.push({ name, fn })
+      return () => {
+        const index = listeners.findIndex((entry) => entry.fn === fn)
+        if (index >= 0) listeners.splice(index, 1)
+      }
+    },
+  }
+  return { ctx, listeners }
+}
+
+function turnFixture() {
+  const events = [
+    { type: 'turn/start', seq: 1, time: 1000, data: { turn: 1 } },
+    {
+      type: 'user/message',
+      seq: 2,
+      time: 1010,
+      data: {
+        role: 'user',
+        source: { kind: 'user' },
+        content: [{ type: 'text', text: '看看 /Users/dsjerry/private/demo/app.ts 为什么失败' }],
+      },
+    },
+    {
+      type: 'assistant/message',
+      seq: 3,
+      time: 1200,
+      data: {
+        turn: 1,
+        step: 1,
+        stream: [],
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'done' },
+            { type: 'tool-call', id: 'c1', name: 'bash', arguments: '{}' },
+          ],
+        },
+      },
+    },
+    { type: 'tool/call', seq: 4, time: 1300, data: { turn: 1, step: 1, callId: 'c1', name: 'bash', arguments: '{}' } },
+    {
+      type: 'tool/result',
+      seq: 5,
+      time: 1400,
+      data: {
+        turn: 1,
+        step: 1,
+        message: { role: 'tool', toolCallId: 'c1', isError: true, content: [{ type: 'text', text: 'boom' }] },
+      },
+    },
+    { type: 'turn/end', seq: 6, time: 2500, data: { turn: 1, reason: { kind: 'completed' } } },
+  ]
+  const session = {
+    id: 'sess/1:bad?x',
+    header: { id: 'sess/1:bad?x', cwd: '/Users/dsjerry/Work/demo' },
+    snapshotEvents: () => events,
+  }
+  return { events, session, endEvent: events[events.length - 1] }
+}
+
+test('turn/end 事件提取并写入 inbox：文件名安全化、字段完整、路径脱敏、重复事件去重', async (t) => {
+  const m = await import('../index.js')
+  const tmp = makeTemp(t)
+  const root = path.join(tmp, 'plhome')
+  const fakeHome = path.join(tmp, 'home')
+  fs.mkdirSync(fakeHome, { recursive: true })
+  setEnv(t, { PROMPT_LENS_HOME: root, HOME: fakeHome })
+
+  const { events, session, endEvent } = turnFixture()
+  // 即使当前 turn/end 还不在 snapshot 里，也应被补进去完成折叠
+  session.snapshotEvents = () => events.slice(0, -1)
+
+  const { ctx, listeners } = createFakeHostCtx()
+  m.apply(ctx, {})
+  const registered = listeners.filter((entry) => entry.name === 'session/event')
+  assert.equal(registered.length, 1)
+
+  registered[0].fn(session, endEvent)
+  registered[0].fn(session, endEvent) // 同一事件重复送达只写一次
+
+  const file = path.join(root, 'inbox', 'sess_1_bad_x.jsonl')
+  assert.ok(fs.existsSync(file), 'inbox 文件名应只保留安全字符')
+  const lines = fs.readFileSync(file, 'utf8').trim().split('\n')
+  assert.equal(lines.length, 1)
+  const record = JSON.parse(lines[0])
+  assert.deepEqual(Object.keys(record), [
+    'ts', 'sessionId', 'source', 'project', 'cwd', 'turn', 'userPrompt', 'assistantText', 'toolCalls', 'toolErrors', 'durationMs',
+  ])
+  assert.equal(record.ts, 2500)
+  assert.equal(record.sessionId, 'sess/1:bad?x')
+  assert.equal(record.source, 'dsh')
+  assert.equal(record.project, 'demo')
+  assert.equal(record.cwd, '/Users/dsjerry/Work/demo')
+  assert.equal(record.turn, 1)
+  assert.equal(record.toolCalls, 1)
+  assert.equal(record.toolErrors, 1)
+  assert.equal(record.durationMs, 1500)
+  assert.match(record.userPrompt, /~\/private\/demo\/app\.ts/)
+  assert.doesNotMatch(record.userPrompt, /\/Users\/dsjerry/)
+  assert.equal(record.assistantText, 'done')
+})
+
+test('realtime=false 不注册监听也不写 inbox；宿主没有事件 API 时安静跳过', async (t) => {
+  const m = await import('../index.js')
+  const tmp = makeTemp(t)
+  setEnv(t, { PROMPT_LENS_HOME: path.join(tmp, 'plhome'), HOME: path.join(tmp, 'home') })
+
+  const { ctx, listeners } = createFakeHostCtx()
+  m.apply(ctx, { realtime: false })
+  assert.equal(listeners.length, 0)
+  assert.equal(fs.existsSync(path.join(tmp, 'plhome', 'inbox')), false)
+
+  const silentCtx = {
+    effect(gen) {
+      const it = gen()
+      let step = it.next()
+      while (!step.done) step = it.next()
+    },
+  }
+  assert.doesNotThrow(() => m.apply(silentCtx, {}))
+  assert.equal(m.extractTurnRecord({ header: { id: 'x' } }, { type: 'turn/start', time: 1, data: { turn: 1 } }), null)
+})
+
+test('review 透传 config.reviewer / sample / since，显式参数优先', async (t) => {
+  const m = await import('../index.js')
+  const tmp = makeTemp(t)
+  setEnv(t, { PROMPT_LENS_HOME: path.join(tmp, 'plhome'), HOME: path.join(tmp, 'home') })
+  const log = path.join(tmp, 'args.log')
+  const out = path.join(tmp, 'review.json')
+  fs.writeFileSync(
+    out,
+    JSON.stringify({
+      summary: {
+        sessions: 1,
+        turns: 1,
+        rework: 0,
+        rework_rate: 0,
+        tool_calls: 0,
+        tool_errors: 0,
+        tool_error_rate: 0,
+        asked_clarification: 0,
+        tokens_total: 0,
+        cache_hit_ratio: null,
+      },
+      reviews: [],
+    }),
+  )
+  const cli = writeFakeCli(t, `printf '%s\\n' "$*" >> ${shq(log)}\ncat ${shq(out)}\n`)
+  const def = m.createCommandDefinition({ bin: cli.file, reviewer: 'codex', sample: 7, since: '7d', timeoutMs: 5000 })
+
+  const first = await def.handler({ rawInput: 'review' })
+  assert.equal(first.kind, 'success')
+  const second = await def.handler({ rawInput: 'review 2 --reviewer mock' })
+  assert.equal(second.kind, 'success')
+
+  const calls = fs.readFileSync(log, 'utf8').trim().split('\n')
+  assert.equal(calls.length, 2)
+  assert.match(calls[0], /--sample 7/)
+  assert.match(calls[0], /--reviewer codex/)
+  assert.match(calls[0], /--since 7d/)
+  assert.match(calls[1], /--sample 2/)
+  assert.match(calls[1], /--reviewer mock/)
+})
+
+test('suggest 渲染最近一轮建议；CLI 不支持时给出清晰提示', async (t) => {
+  const m = await import('../index.js')
+  const tmp = makeTemp(t)
+  setEnv(t, { PROMPT_LENS_HOME: path.join(tmp, 'plhome'), HOME: path.join(tmp, 'home') })
+  const log = path.join(tmp, 'args.log')
+  const out = path.join(tmp, 'suggest.json')
+  fs.writeFileSync(
+    out,
+    JSON.stringify({
+      sessionId: 's1',
+      source: 'dsh',
+      project: 'demo',
+      ts: 123,
+      suggestions: ['先复述需求再动手', '补充验收标准'],
+    }),
+  )
+  const okCli = writeFakeCli(t, `printf '%s\\n' "$*" >> ${shq(log)}\ncat ${shq(out)}\n`)
+  const okDef = m.createCommandDefinition({ bin: okCli.file, timeoutMs: 5000 })
+  const result = await okDef.handler({ rawInput: 'suggest' })
+  assert.equal(result.kind, 'success')
+  assert.match(result.text, /PromptLens · 最近一轮建议/)
+  assert.match(result.text, /会话 s1 · 来源 dsh · 项目 demo/)
+  assert.match(result.text, /1\. 先复述需求再动手/)
+  assert.match(result.text, /2\. 补充验收标准/)
+  assert.match(fs.readFileSync(log, 'utf8'), /suggest --json/)
+
+  const badCli = writeFakeCli(t, `echo "error: unrecognized subcommand 'suggest'" >&2\nexit 2\n`)
+  const badDef = m.createCommandDefinition({ bin: badCli.file, timeoutMs: 5000 })
+  const bad = await badDef.handler({ rawInput: 'suggest' })
+  assert.equal(bad.kind, 'error')
+  assert.match(bad.text, /不支持 suggest/)
+})
+
+test('rules 优先 --json 取规则并写入 reports；json 失败回退纯文本调用', async (t) => {
+  const m = await import('../index.js')
+  const tmp = makeTemp(t)
+  const root = path.join(tmp, 'plhome')
+  setEnv(t, { PROMPT_LENS_HOME: root, HOME: path.join(tmp, 'home') })
+  const log = path.join(tmp, 'args.log')
+  const jsonOut = path.join(tmp, 'rules.json')
+  const plainOut = path.join(tmp, 'rules.txt')
+  fs.writeFileSync(jsonOut, JSON.stringify({ rules: ['先复述需求再动手', '改动前先看测试'] }))
+  fs.writeFileSync(plainOut, '- 规则甲\n- 规则乙\n')
+
+  const cli = writeFakeCli(
+    t,
+    `printf '%s\\n' "$*" >> ${shq(log)}\ncase " $* " in\n  *" --json "*) cat ${shq(jsonOut)} ;;\n  *) cat ${shq(plainOut)} ;;\nesac\n`,
+  )
+  const def = m.createCommandDefinition({ bin: cli.file, timeoutMs: 5000 })
+  const result = await def.handler({ rawInput: 'rules claude' })
+  assert.equal(result.kind, 'success')
+  assert.match(result.text, /规则片段（claude）/)
+  assert.match(result.text, /先复述需求再动手/)
+  assert.match(result.text, /改动前先看测试/)
+  assert.match(fs.readFileSync(log, 'utf8'), /rules --format claude --json/)
+  const claudeFile = path.join(root, 'reports', 'rules-claude.md')
+  assert.ok(fs.existsSync(claudeFile))
+  assert.match(fs.readFileSync(claudeFile, 'utf8'), /- 先复述需求再动手/)
+
+  const fallbackCli = writeFakeCli(
+    t,
+    `printf '%s\\n' "$*" >> ${shq(log)}\ncase " $* " in\n  *" --json "*) echo "error: unrecognized subcommand 'rules'" >&2; exit 2 ;;\n  *) cat ${shq(plainOut)} ;;\nesac\n`,
+  )
+  const fallbackDef = m.createCommandDefinition({ bin: fallbackCli.file, timeoutMs: 5000 })
+  const fallback = await fallbackDef.handler({ rawInput: 'rules dsh' })
+  assert.equal(fallback.kind, 'success')
+  assert.match(fallback.text, /规则甲/)
+  const dshFile = path.join(root, 'reports', 'rules-dsh.md')
+  assert.ok(fs.existsSync(dshFile))
+  assert.match(fs.readFileSync(dshFile, 'utf8'), /- 规则甲/)
+
+  const bad = await def.handler({ rawInput: 'rules nope' })
+  assert.equal(bad.kind, 'error')
+  assert.match(bad.text, /未知规则格式/)
+})
