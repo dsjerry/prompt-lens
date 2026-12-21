@@ -2,7 +2,7 @@
 
 跨 CLI 的 AI 协作质量诊断器（Rust）。扫描本机 DSH / OpenCode / Claude Code / Codex CLI / Gemini CLI / Cursor 的历史会话，把每一轮「用户指令 + 模型回答 + 工具结果」作为分析单元，输出确定性指标、疑似返工归因和报告；可选调用本机无头 agent 做逐轮评审并生成改写建议。
 
-> 状态：M1 完成（扫描 + 指标 + 规则归因 + 报告）；M2 的评审流程已实现但依赖本机无头 agent；M4 的扩展适配器（Codex / Gemini CLI / Cursor，后两者为 best-effort）与实时入口（`hook` / `suggest` / `init` / `uninstall`）已实现。
+> 状态：M1 完成（扫描 + 指标 + 规则归因 + 报告）；M2 评审流程已接入 `claude -p` / `codex exec` / `dsh headless`，并提供不调用模型的规则提炼与导出（`rules`）；M4 的扩展适配器（Codex / Gemini CLI / Cursor，后两者为 best-effort）与实时入口（`hook` / `suggest` / `init` / `uninstall`）已实现。
 
 ## 构建与运行
 
@@ -16,6 +16,9 @@ cargo build --release -j 4
 ./target/release/prompt-lens review --sample 8 --yes       # 规则归因 + 本机 agent 评审
 ./target/release/prompt-lens review --reviewer mock --sample 4   # 离线验证流程
 ./target/release/prompt-lens review --export-rules agents.md     # 导出规则片段
+./target/release/prompt-lens review --reviewer dsh --sample 4 --yes  # 用本机 dsh headless 评审
+./target/release/prompt-lens rules --format agents --out AGENTS.md   # 规则提炼并导出单一格式
+./target/release/prompt-lens rules --json        # 规则 JSON（插件卡片复制用）
 ./target/release/prompt-lens scan --source generic --path ./some.jsonl  # 任意 jsonl 兜底
 
 # 实时接入（hooks + inbox）
@@ -39,14 +42,18 @@ printf '{"session_id":"s1","cwd":"/tmp/demo"}' | ./target/release/prompt-lens ho
 | `suggest` | 读取 inbox 最新一条事件，规则快速给出 1–3 条可复制建议；`--watch` 轮询新事件 |
 | `init` | 安装/更新 hooks 配置：备份原文件、打印 unified diff、保留已有 hooks、按 command 去重幂等 |
 | `uninstall` | 移除 hooks 配置里 command 含 `prompt-lens hook` 的条目，保留其他 hooks，同样备份 + diff |
+| `rules` | 不调用模型，从扫描指标与已有评审缓存提炼、去重、排序协作规则，并导出 AGENTS / CLAUDE / DSH 片段 |
 | `doctors` | 检测全部适配器（DSH / OpenCode / Claude Code / Codex / Gemini CLI / Cursor / generic）与无头评审器（claude / codex / dsh） |
 
 `scan` 参数：`--source dsh,opencode,claude-code,codex,gemini-cli,cursor,generic`（默认即全部来源；generic 需配 `--path`）、`--since 30d|12h|all`、`--project <子串>`、`--path <jsonl>`、`--out <md>`、`--json`、`--max-lines`、`--limit`、`--no-redact`。
-`review` 额外参数：`--sample N`、`--reviewer auto|mock|claude|codex`、`--yes`、`--timeout`、`--no-cache`、`--export-rules <file>`。
+`review` 额外参数：`--sample N`、`--reviewer auto|mock|claude|codex|dsh`、`--yes`、`--timeout`、`--no-cache`、`--export-rules <file>`。
+`rules` 参数：复用 scan 的 `--source` / `--since` / `--project` / `--path` / `--max-lines` / `--limit` / `--no-redact`，另有 `--format agents|claude|dsh`（默认输出三类片段）、`--out <file>`、`--json`。规则来源包括扫描指标（`metrics`）与 `~/.prompt-lens/cache/review/*.json` 里的评审缓存（`review-cache`），按频次/影响排序并去重，最多 12 条，每条附项目/次数/归因等证据。默认 markdown 含 `## AGENTS.md`、`## CLAUDE.md`、`## DSH 规则片段` 三组；`--format` 只输出对应片段，`--out` 写文件并打印路径。
+`rules --json` 输出稳定结构：`{"generatedAt":"YYYY-MM-DD HH:MM","rules":[{"text":"...","format":"agents|claude|dsh|all","source":"metrics|review-cache","evidence":"..."}]}`。
 `suggest` 参数：`--watch`（250ms 轮询新追加事件，Ctrl-C 结束）、`--json`（稳定 JSON：`sessionId/source/project/ts/suggestions`）、`--review`（可选调用本机无头 agent，失败自动降级为规则建议）。
 `hook` 参数：位置参数 `<claude|codex>` 与 `<Event>`（如 `Stop` / `SessionEnd` / `Interrupt`）；stdin 缺字段或坏 JSON、未知事件均安静退出码 0。
 `init` 参数：`--source claude-code|codex`（默认 `claude-code`，默认路径 `~/.claude/settings.json` / `~/.codex/hooks.json`）、`--config <path>`（覆盖配置路径，便于测试）、`--dry-run`（只打印 diff，不写入/不备份）。文件已存在时先备份为 `<file>.bak-<timestamp>`。
 `uninstall` 参数：`--source claude-code|codex`、`--config <path>`。
+环境变量 `PROMPT_LENS_HOME`（非空时生效）可覆盖 `~/.prompt-lens` 根目录，评审缓存位于 `<PROMPT_LENS_HOME>/cache/review/`。
 
 ### 实时 inbox 契约
 
@@ -104,4 +111,5 @@ reports/          扫描产出的报告
 - DSH 旧会话可能没有 token 用量；OpenCode 以会话级 token 为准。
 - Codex 适配器已按本机 rollout 核对（`response_item` 为主、`event_msg` 的 `task_started`/`task_complete`/`token_count`/`item_completed` 补充；`reasoning` 与 developer/system 注入不计入）。
 - Gemini CLI 与 Cursor 为 best-effort 静态解析：本机无官方 Gemini CLI 会话数据、未安装 Cursor，字段与存储结构未经真实数据核对；无法识别时只产出 warning 与空会话，不 panic。
-- 无头评审依赖本机 agent：`claude -p` 当前经由自定义网关返回空响应，`codex exec` 报模型与账号不匹配，两者都是环境问题，不是本工具的问题；流程可用 `--reviewer mock` 验证。
+- 无头评审依赖本机 agent：`claude -p` 当前经由自定义网关返回空响应，`codex exec` 报模型与账号不匹配，两者都是环境问题，不是本工具的问题；本机 claude / codex 不可用时可用 `dsh headless`（PATH 中没有 `dsh` 时会探测 macOS 应用路径 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`），流程也可用 `--reviewer mock` 离线验证。
+- `rules` 只基于规则指标与已有评审缓存做提炼，不调用模型；测试与演示使用假 `dsh` 脚本 / 合成输入验证命令构造与输出，未在测试中真实调用 LLM。

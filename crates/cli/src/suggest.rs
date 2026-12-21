@@ -142,8 +142,10 @@ fn model_suggestions(ev: &InboxEvent) -> Option<Vec<String>> {
     let args = match kind {
         review::HeadlessKind::Claude => vec!["-p".to_string(), prompt],
         review::HeadlessKind::Codex => vec!["exec".to_string(), "--skip-git-repo-check".to_string(), prompt],
+        review::HeadlessKind::Dsh => vec!["headless".to_string(), prompt],
     };
-    let raw = review::run_with_timeout(kind.binary(), &args, 20).ok()?;
+    let program = review::find_headless(kind).unwrap_or_else(|| std::path::PathBuf::from(kind.binary()));
+    let raw = review::run_with_timeout(&program.to_string_lossy(), &args, 20).ok()?;
     let mut lines: Vec<String> = Vec::new();
     for line in raw.lines() {
         let t = line
