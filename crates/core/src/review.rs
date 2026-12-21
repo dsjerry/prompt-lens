@@ -6,7 +6,7 @@ use crate::text;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ReviewInput {
@@ -99,25 +99,32 @@ impl Reviewer for MockReviewer {
 pub enum HeadlessKind {
     Claude,
     Codex,
+    Dsh,
 }
+
+/// macOS 上 DSH 应用内置的 dsh 可执行文件路径（通常在 PATH 里找不到）
+pub const DSH_APP_BIN: &str = "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh";
 
 impl HeadlessKind {
     pub fn binary(&self) -> &'static str {
         match self {
             HeadlessKind::Claude => "claude",
             HeadlessKind::Codex => "codex",
+            HeadlessKind::Dsh => "dsh",
         }
     }
     pub fn label(&self) -> &'static str {
         match self {
             HeadlessKind::Claude => "claude -p",
             HeadlessKind::Codex => "codex exec",
+            HeadlessKind::Dsh => "dsh headless",
         }
     }
     fn args(&self, prompt: &str) -> Vec<String> {
         match self {
             HeadlessKind::Claude => vec!["-p".to_string(), prompt.to_string()],
             HeadlessKind::Codex => vec!["exec".to_string(), "--skip-git-repo-check".to_string(), prompt.to_string()],
+            HeadlessKind::Dsh => vec!["headless".to_string(), prompt.to_string()],
         }
     }
 }
@@ -127,6 +134,16 @@ pub struct HeadlessReviewer {
     pub timeout_secs: u64,
 }
 
+impl HeadlessReviewer {
+    pub fn new(kind: HeadlessKind, timeout_secs: u64) -> Self {
+        HeadlessReviewer { kind, timeout_secs }
+    }
+    /// 优先使用探测到的绝对路径（尤其是 macOS 应用内的 dsh），否则回退到二进制名
+    pub fn program(&self) -> PathBuf {
+        find_headless(self.kind).unwrap_or_else(|| PathBuf::from(self.kind.binary()))
+    }
+}
+
 impl Reviewer for HeadlessReviewer {
     fn name(&self) -> &str {
         self.kind.binary()
@@ -134,40 +151,73 @@ impl Reviewer for HeadlessReviewer {
     fn review(&self, input: &ReviewInput) -> Result<ReviewOutput, String> {
         let prompt = build_prompt(input);
         let args = self.kind.args(&prompt);
-        let raw = run_with_timeout(self.kind.binary(), &args, self.timeout_secs)?;
+        let program = self.program();
+        let raw = run_with_timeout(&program.to_string_lossy(), &args, self.timeout_secs)?;
         parse_output(&raw)
     }
 }
 
-/// 按 PATH 查找可执行文件，返回本机可用的无头 agent 列表（顺序即优先级）
+/// 按 PATH 查找可执行文件，返回本机可用的无头 agent 列表（顺序即优先级：claude → codex → dsh）
 pub fn detect_headless() -> Vec<HeadlessKind> {
+    detect_headless_with(std::env::var_os("PATH").as_deref(), Path::new(DSH_APP_BIN))
+}
+
+fn detect_headless_with(path_var: Option<&std::ffi::OsStr>, dsh_app_path: &Path) -> Vec<HeadlessKind> {
     let mut found = Vec::new();
-    for kind in [HeadlessKind::Claude, HeadlessKind::Codex] {
-        if which(kind.binary()).is_some() {
+    for kind in [HeadlessKind::Claude, HeadlessKind::Codex, HeadlessKind::Dsh] {
+        if find_headless_with(kind, path_var, dsh_app_path).is_some() {
             found.push(kind);
         }
     }
     found
 }
 
+/// 查找某个无头 agent 的可执行文件；dsh 额外探测 macOS 应用内路径。
+pub fn find_headless(kind: HeadlessKind) -> Option<PathBuf> {
+    find_headless_with(kind, std::env::var_os("PATH").as_deref(), Path::new(DSH_APP_BIN))
+}
+
+fn find_headless_with(kind: HeadlessKind, path_var: Option<&std::ffi::OsStr>, dsh_app_path: &Path) -> Option<PathBuf> {
+    match kind {
+        HeadlessKind::Dsh => which_in("dsh", path_var).or_else(|| {
+            if is_executable_file(dsh_app_path) {
+                Some(dsh_app_path.to_path_buf())
+            } else {
+                None
+            }
+        }),
+        _ => which_in(kind.binary(), path_var),
+    }
+}
+
 pub fn which(bin: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
+    which_in(bin, std::env::var_os("PATH").as_deref())
+}
+
+pub fn which_in(bin: &str, path_var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let path = path_var?;
     for dir in std::env::split_paths(&path) {
         let candidate = dir.join(bin);
-        let Ok(meta) = std::fs::metadata(&candidate) else { continue };
-        if !meta.is_file() {
-            continue;
+        if is_executable_file(&candidate) {
+            return Some(candidate);
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if meta.permissions().mode() & 0o111 == 0 {
-                continue;
-            }
-        }
-        return Some(candidate);
     }
     None
+}
+
+pub fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    true
 }
 
 pub fn build_prompt(input: &ReviewInput) -> String {
@@ -260,15 +310,31 @@ pub fn run_with_timeout(program: &str, args: &[String], timeout_secs: u64) -> Re
     }
 }
 
-/// 评审结果缓存：~/.prompt-lens/cache/review/<key>.json
+/// PromptLens 的根目录：优先环境变量 PROMPT_LENS_HOME（非空），否则 ~/.prompt-lens。
+pub fn prompt_lens_root() -> PathBuf {
+    match std::env::var("PROMPT_LENS_HOME") {
+        Ok(v) if !v.trim().is_empty() => PathBuf::from(v),
+        _ => {
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+            PathBuf::from(home).join(".prompt-lens")
+        }
+    }
+}
+
+/// 评审结果缓存：<PROMPT_LENS_HOME 或 ~/.prompt-lens>/cache/review/<key>.json
 pub struct ReviewCache {
     dir: PathBuf,
 }
 
 impl ReviewCache {
     pub fn new() -> ReviewCache {
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-        ReviewCache { dir: PathBuf::from(home).join(".prompt-lens/cache/review") }
+        ReviewCache { dir: prompt_lens_root().join("cache/review") }
+    }
+    pub fn with_dir(dir: PathBuf) -> ReviewCache {
+        ReviewCache { dir }
+    }
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
     pub fn get(&self, key: &str) -> Option<ReviewOutput> {
         let p = self.dir.join(format!("{key}.json"));
@@ -280,6 +346,10 @@ impl ReviewCache {
         if let Ok(s) = serde_json::to_string_pretty(out) {
             let _ = std::fs::write(self.dir.join(format!("{key}.json")), s);
         }
+    }
+    /// 读取缓存目录中所有评审结果里的 rule，按文件名排序保证确定性；跳过损坏文件。
+    pub fn cached_rules(&self) -> Vec<String> {
+        crate::rules::read_cached_rules(&self.dir)
     }
 }
 
@@ -314,11 +384,189 @@ pub fn select_turns(_sessions: &[crate::schema::Session], metrics: &[crate::metr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn tmp_dir(tag: &str) -> PathBuf {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("prompt-lens-test-{tag}-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    fn write_exec(dir: &Path, name: &str, content: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join(name);
+        std::fs::write(&p, content).unwrap();
+        let mut perms = std::fs::metadata(&p).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&p, perms).unwrap();
+        p
+    }
 
     #[test]
     fn parses_json_in_prose() {
         let raw = "好的，结果如下：\n```json\n{\"attribution\":\"ToolFailure\",\"why\":\"x\"}\n```";
         let out = parse_output(raw).unwrap();
         assert_eq!(out.attribution, Some(AttrKind::ToolFailure));
+    }
+
+    #[test]
+    fn dsh_kind_binary_label_args() {
+        let k = HeadlessKind::Dsh;
+        assert_eq!(k.binary(), "dsh");
+        assert_eq!(k.label(), "dsh headless");
+        assert_eq!(k.args("你好"), vec!["headless".to_string(), "你好".to_string()]);
+        assert_eq!(HeadlessKind::Claude.args("p"), vec!["-p".to_string(), "p".to_string()]);
+        assert_eq!(HeadlessKind::Codex.args("p"), vec!["exec".to_string(), "--skip-git-repo-check".to_string(), "p".to_string()]);
+    }
+
+    #[test]
+    fn detect_order_and_dsh_path_resolution() {
+        let dir = tmp_dir("which");
+        let empty = tmp_dir("empty");
+        #[cfg(unix)]
+        {
+            let dsh = write_exec(&dir, "dsh", "#!/bin/sh\nexit 0\n");
+            let _claude = write_exec(&dir, "claude", "#!/bin/sh\nexit 0\n");
+            let _codex = write_exec(&dir, "codex", "#!/bin/sh\nexit 0\n");
+            let path_env = std::ffi::OsString::from(&dir);
+            let none_app = empty.join("no-such-dsh");
+            // 顺序 claude → codex → dsh
+            assert_eq!(
+                detect_headless_with(Some(path_env.as_os_str()), &none_app),
+                vec![HeadlessKind::Claude, HeadlessKind::Codex, HeadlessKind::Dsh]
+            );
+            // PATH 中的 dsh 优先于应用路径
+            assert_eq!(
+                find_headless_with(HeadlessKind::Dsh, Some(path_env.as_os_str()), &none_app),
+                Some(dsh.clone())
+            );
+            // PATH 中只有 dsh 时只返回 dsh
+            let only = tmp_dir("only-dsh");
+            let dsh_only = write_exec(&only, "dsh", "#!/bin/sh\nexit 0\n");
+            let only_path = std::ffi::OsString::from(&only);
+            assert_eq!(
+                detect_headless_with(Some(only_path.as_os_str()), &none_app),
+                vec![HeadlessKind::Dsh]
+            );
+            assert_eq!(
+                find_headless_with(HeadlessKind::Dsh, Some(only_path.as_os_str()), &none_app),
+                Some(dsh_only)
+            );
+            // 非可执行文件不能被探测到
+            let plain = only.join("plain-dsh");
+            std::fs::write(&plain, "not exec").unwrap();
+            assert!(!is_executable_file(&plain));
+            // PATH 找不到时回退到 macOS 应用路径（存在且可执行）
+            let app = write_exec(&empty, "app-dsh", "#!/bin/sh\nexit 0\n");
+            let empty_path = std::ffi::OsString::from(&empty);
+            assert_eq!(
+                find_headless_with(HeadlessKind::Dsh, Some(empty_path.as_os_str()), &app),
+                Some(app)
+            );
+        }
+        let _ = (dir, empty);
+    }
+
+    #[test]
+    fn detect_headless_uses_injected_path() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let old_path = std::env::var_os("PATH");
+        #[cfg(unix)]
+        {
+            let dir = tmp_dir("path-env");
+            write_exec(&dir, "dsh", "#!/bin/sh\nexit 0\n");
+            std::env::set_var("PATH", &dir);
+            let found = detect_headless();
+            assert_eq!(found, vec![HeadlessKind::Dsh]);
+            // 探测到的是临时目录里的绝对路径
+            assert_eq!(find_headless(HeadlessKind::Dsh), Some(dir.join("dsh")));
+        }
+        match old_path {
+            Some(v) => std::env::set_var("PATH", v),
+            None => std::env::remove_var("PATH"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn headless_reviewer_calls_detected_dsh_with_headless_args() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let old_path = std::env::var_os("PATH");
+        let dir = tmp_dir("fake-dsh");
+        write_exec(
+            &dir,
+            "dsh",
+            "#!/bin/sh\nif [ \"$1\" != \"headless\" ]; then echo \"bad args: $*\" >&2; exit 2; fi\nprintf '%s' '{\"attribution\":\"UnclearPrompt\",\"why\":\"fake\",\"missing\":[\"验收条件\"],\"model_issues\":[],\"rewrite\":\"改写\",\"rule\":\"fake dsh rule\"}'\n",
+        );
+        std::env::set_var("PATH", &dir);
+        let input = ReviewInput {
+            prev_prompt: String::new(),
+            prev_assistant: String::new(),
+            prev_tool_summary: "无工具调用".to_string(),
+            prompt: "帮我改一下".to_string(),
+            metrics_summary: "测试".to_string(),
+            rule_attribution: None,
+        };
+        let reviewer = HeadlessReviewer::new(HeadlessKind::Dsh, 5);
+        assert_eq!(reviewer.name(), "dsh");
+        assert_eq!(reviewer.program(), dir.join("dsh"));
+        let out = reviewer.review(&input).unwrap();
+        assert_eq!(out.attribution, Some(AttrKind::UnclearPrompt));
+        assert_eq!(out.rule.as_deref(), Some("fake dsh rule"));
+        assert_eq!(input.cache_key("dsh"), {
+            let mut r2 = HeadlessReviewer::new(HeadlessKind::Dsh, 5);
+            r2.timeout_secs = 99;
+            input.cache_key(r2.name())
+        });
+        assert_ne!(input.cache_key("dsh"), input.cache_key("mock"));
+        match old_path {
+            Some(v) => std::env::set_var("PATH", v),
+            None => std::env::remove_var("PATH"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn headless_error_includes_stderr_tail() {
+        let dir = tmp_dir("fake-fail");
+        let script = write_exec(&dir, "fake-fail", "#!/bin/sh\necho 'boom detail' >&2\nexit 3\n");
+        let err = run_with_timeout(&script.to_string_lossy(), &[], 5).unwrap_err();
+        assert!(err.contains("退出码"));
+        assert!(err.contains("boom detail"));
+    }
+
+    #[test]
+    fn review_cache_respects_prompt_lens_home() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let old_home_env = std::env::var_os("PROMPT_LENS_HOME");
+        let old_home = std::env::var_os("HOME");
+        let root = tmp_dir("cache-home");
+        let fake_home = tmp_dir("fake-home");
+        std::env::set_var("PROMPT_LENS_HOME", &root);
+        let cache = ReviewCache::new();
+        assert_eq!(cache.dir(), root.join("cache/review").as_path());
+        let out = ReviewOutput { rule: Some("缓存里的规则".to_string()), ..Default::default() };
+        cache.put("dsh-abc", &out);
+        assert_eq!(cache.get("dsh-abc").unwrap().rule.as_deref(), Some("缓存里的规则"));
+        assert_eq!(cache.cached_rules(), vec!["缓存里的规则".to_string()]);
+        assert!(root.join("cache/review/dsh-abc.json").is_file());
+
+        // 空字符串视为未设置，回退 ~/.prompt-lens
+        std::env::set_var("PROMPT_LENS_HOME", "");
+        std::env::set_var("HOME", &fake_home);
+        let fallback = ReviewCache::new();
+        assert_eq!(fallback.dir(), fake_home.join(".prompt-lens/cache/review").as_path());
+        match old_home_env {
+            Some(v) => std::env::set_var("PROMPT_LENS_HOME", v),
+            None => std::env::remove_var("PROMPT_LENS_HOME"),
+        }
+        match old_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
     }
 }

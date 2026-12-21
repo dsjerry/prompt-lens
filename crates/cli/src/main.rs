@@ -6,6 +6,7 @@ use prompt_lens_core::metrics::{self, SessionMetrics};
 use prompt_lens_core::redact;
 use prompt_lens_core::report::{self, ReviewEntry};
 use prompt_lens_core::review::{self, Reviewer};
+use prompt_lens_core::rules;
 use prompt_lens_core::schema::Session;
 use prompt_lens_core::text;
 
@@ -22,6 +23,8 @@ enum Cmd {
     Scan(ScanArgs),
     /// 扫描并用本机无头 agent 评审疑似返工轮
     Review(ReviewArgs),
+    /// 从扫描指标与评审缓存提炼可粘贴的协作规则（不调用模型）
+    Rules(RulesArgs),
     /// 体检：检测各 CLI 的数据源是否可用
     Doctors,
 }
@@ -64,7 +67,7 @@ struct ReviewArgs {
     /// 评审多少轮
     #[arg(long, default_value_t = 8)]
     sample: usize,
-    /// auto | mock | claude | codex
+    /// auto | mock | claude | codex | dsh
     #[arg(long, default_value = "auto")]
     reviewer: String,
     /// 跳过"将调用本机 agent"的提示
@@ -79,6 +82,15 @@ struct ReviewArgs {
     /// 把评审产出的规则写成 AGENTS.md 片段
     #[arg(long)]
     export_rules: Option<String>,
+}
+
+#[derive(Args, Clone)]
+struct RulesArgs {
+    #[command(flatten)]
+    scan: ScanArgs,
+    /// 片段格式：agents | claude | dsh（默认同时输出三类）
+    #[arg(long)]
+    format: Option<String>,
 }
 
 fn parse_since(s: &str) -> Result<Option<i64>> {
@@ -102,6 +114,7 @@ fn main() -> Result<()> {
     match cli.cmd {
         Cmd::Scan(args) => cmd_scan(args),
         Cmd::Review(args) => cmd_review(args),
+        Cmd::Rules(args) => cmd_rules(args),
         Cmd::Doctors => cmd_doctors(),
     }
 }
@@ -122,7 +135,7 @@ fn cmd_doctors() -> Result<()> {
     println!("\n无头评审可用：");
     let hs = review::detect_headless();
     if hs.is_empty() {
-        println!("  （未在 PATH 中找到 claude / codex，review 将只能用 --reviewer mock）");
+        println!("  （未在 PATH 或 DSH 应用路径中找到 claude / codex / dsh，review 将只能用 --reviewer mock）");
     } else {
         for h in hs {
             println!("  {}", h.label());
@@ -271,21 +284,22 @@ fn cmd_review(args: ReviewArgs) -> Result<()> {
     }
     let reviewer: Box<dyn Reviewer> = match args.reviewer.as_str() {
         "mock" => Box::new(review::MockReviewer),
-        "claude" => Box::new(review::HeadlessReviewer { kind: review::HeadlessKind::Claude, timeout_secs: args.timeout }),
-        "codex" => Box::new(review::HeadlessReviewer { kind: review::HeadlessKind::Codex, timeout_secs: args.timeout }),
+        "claude" => Box::new(review::HeadlessReviewer::new(review::HeadlessKind::Claude, args.timeout)),
+        "codex" => Box::new(review::HeadlessReviewer::new(review::HeadlessKind::Codex, args.timeout)),
+        "dsh" => Box::new(review::HeadlessReviewer::new(review::HeadlessKind::Dsh, args.timeout)),
         "auto" => match review::detect_headless().first().copied() {
             Some(kind) => {
                 if !args.yes {
                     eprintln!("将调用本机 `{}` 评审 {} 轮（只发送用户指令、模型回答摘录与工具摘要，路径已脱敏）。加 --yes 跳过此提示。", kind.label(), targets.len());
                 }
-                Box::new(review::HeadlessReviewer { kind, timeout_secs: args.timeout })
+                Box::new(review::HeadlessReviewer::new(kind, args.timeout))
             }
             None => {
-                eprintln!("PATH 中没有 claude / codex，改用 mock 评审（仅验证流程）。");
+                eprintln!("PATH 中没有 claude / codex / dsh，改用 mock 评审（仅验证流程）。");
                 Box::new(review::MockReviewer)
             }
         },
-        other => anyhow::bail!("--reviewer 只支持 auto | mock | claude | codex，收到 {other}"),
+        other => anyhow::bail!("--reviewer 只支持 auto | mock | claude | codex | dsh，收到 {other}"),
     };
     let cache = review::ReviewCache::new();
     let mut reviews = Vec::new();
@@ -375,19 +389,79 @@ fn cmd_review(args: ReviewArgs) -> Result<()> {
         }
     }
     if let Some(path) = &args.export_rules {
-        let mut md = String::from("## 协作规则（由 PromptLens 评审生成）\n\n");
-        let mut n = 0;
-        for r in &rep.reviews {
-            if let Some(rule) = r.review.as_ref().and_then(|v| v.rule.clone()) {
-                md.push_str(&format!("- {}\n", rule));
-                n += 1;
-            }
-        }
-        if n == 0 {
-            md.push_str("（本轮评审没有产出规则）\n");
-        }
+        let rules_found: Vec<String> = rep
+            .reviews
+            .iter()
+            .filter_map(|r| r.review.as_ref().and_then(|v| v.rule.clone()))
+            .collect();
+        let (md, n) = rules::render_review_export(&rules_found);
         std::fs::write(path, md).with_context(|| format!("写入 {path} 失败"))?;
         eprintln!("规则片段已写入 {path}（{n} 条）");
     }
     Ok(())
+}
+
+fn cmd_rules(args: RulesArgs) -> Result<()> {
+    if let Some(f) = &args.format {
+        if !matches!(f.as_str(), "agents" | "claude" | "dsh") {
+            anyhow::bail!("--format 只支持 agents | claude | dsh，收到 {f}");
+        }
+    }
+    let sr = run_scan(&args.scan)?;
+    let cache = review::ReviewCache::new();
+    let cached = cache.cached_rules();
+    let rep = rules::build(&sr.sessions, &sr.metrics, &cached);
+    if args.scan.json {
+        let json = rep.to_json();
+        if let Some(p) = &args.scan.out {
+            std::fs::write(p, &json).with_context(|| format!("写入 {p} 失败"))?;
+            eprintln!("规则 JSON 已写入 {p}");
+        }
+        println!("{json}");
+    } else {
+        let md = rules::render_markdown(&rep, args.format.as_deref());
+        if let Some(p) = &args.scan.out {
+            std::fs::write(p, md).with_context(|| format!("写入 {p} 失败"))?;
+            println!("规则片段已写入 {p}（{} 条）", rep.rules.len());
+        } else {
+            print!("{md}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_rules_and_review_args() {
+        let cli = Cli::try_parse_from([
+            "prompt-lens",
+            "rules",
+            "--source",
+            "generic",
+            "--path",
+            "/tmp/a.jsonl",
+            "--format",
+            "agents",
+            "--json",
+        ])
+        .unwrap();
+        match cli.cmd {
+            Cmd::Rules(args) => {
+                assert_eq!(args.format.as_deref(), Some("agents"));
+                assert!(args.scan.json);
+                assert_eq!(args.scan.source, vec!["generic".to_string()]);
+                assert_eq!(args.scan.path, vec!["/tmp/a.jsonl".to_string()]);
+            }
+            _ => panic!("应解析为 rules"),
+        }
+
+        let cli = Cli::try_parse_from(["prompt-lens", "review", "--reviewer", "dsh"]).unwrap();
+        match cli.cmd {
+            Cmd::Review(args) => assert_eq!(args.reviewer, "dsh"),
+            _ => panic!("应解析为 review"),
+        }
+    }
 }

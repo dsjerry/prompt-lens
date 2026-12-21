@@ -2,7 +2,7 @@
 
 跨 CLI 的 AI 协作质量诊断器（Rust）。扫描本机 DSH / OpenCode / Claude Code 的历史会话，把每一轮「用户指令 + 模型回答 + 工具结果」作为分析单元，输出确定性指标、疑似返工归因和报告；可选调用本机无头 agent 做逐轮评审并生成改写建议。
 
-> 状态：M1 完成（扫描 + 指标 + 规则归因 + 报告），M2 的评审流程已实现但依赖本机 `claude -p` / `codex exec` 可用。
+> 状态：M1 完成（扫描 + 指标 + 规则归因 + 报告），M2 评审流程已接入 `claude -p` / `codex exec` / `dsh headless`，并提供不调用模型的规则提炼与导出（`rules`）。
 
 ## 构建与运行
 
@@ -16,6 +16,9 @@ cargo build --release -j 4
 ./target/release/prompt-lens review --sample 8 --yes       # 规则归因 + 本机 agent 评审
 ./target/release/prompt-lens review --reviewer mock --sample 4   # 离线验证流程
 ./target/release/prompt-lens review --export-rules agents.md     # 导出规则片段
+./target/release/prompt-lens review --reviewer dsh --sample 4 --yes  # 用本机 dsh headless 评审
+./target/release/prompt-lens rules --format agents --out AGENTS.md   # 规则提炼并导出单一格式
+./target/release/prompt-lens rules --json        # 规则 JSON（插件卡片复制用）
 ./target/release/prompt-lens scan --source generic --path ./some.jsonl  # 任意 jsonl 兜底
 ```
 
@@ -27,10 +30,14 @@ cargo build --release -j 4
 |---|---|
 | `scan` | 扫描并输出确定性指标报告（终端摘要 + markdown） |
 | `review` | 在 scan 基础上挑轮次做 LLM 评审，修正归因、给出改写与规则片段 |
-| `doctors` | 检测 DSH / OpenCode / Claude Code 数据源，以及 claude / codex 无头模式 |
+| `rules` | 不调用模型，从扫描指标与已有评审缓存提炼、去重、排序协作规则，并导出 AGENTS / CLAUDE / DSH 片段 |
+| `doctors` | 检测 DSH / OpenCode / Claude Code 数据源，以及 claude / codex / dsh 无头模式 |
 
 `scan` 参数：`--source dsh,opencode,claude-code,generic`、`--since 30d|12h|all`、`--project <子串>`、`--path <jsonl>`、`--out <md>`、`--json`、`--max-lines`、`--limit`、`--no-redact`。
-`review` 额外参数：`--sample N`、`--reviewer auto|mock|claude|codex`、`--yes`、`--timeout`、`--no-cache`、`--export-rules <file>`。
+`review` 额外参数：`--sample N`、`--reviewer auto|mock|claude|codex|dsh`、`--yes`、`--timeout`、`--no-cache`、`--export-rules <file>`。
+`rules` 参数：复用 scan 的 `--source` / `--since` / `--project` / `--path` / `--max-lines` / `--limit` / `--no-redact`，另有 `--format agents|claude|dsh`（默认输出三类片段）、`--out <file>`、`--json`。规则来源包括扫描指标（`metrics`）与 `~/.prompt-lens/cache/review/*.json` 里的评审缓存（`review-cache`），按频次/影响排序并去重，最多 12 条，每条附项目/次数/归因等证据。默认 markdown 含 `## AGENTS.md`、`## CLAUDE.md`、`## DSH 规则片段` 三组；`--format` 只输出对应片段，`--out` 写文件并打印路径。
+`rules --json` 输出稳定结构：`{"generatedAt":"YYYY-MM-DD HH:MM","rules":[{"text":"...","format":"agents|claude|dsh|all","source":"metrics|review-cache","evidence":"..."}]}`。
+环境变量 `PROMPT_LENS_HOME`（非空时生效）可覆盖 `~/.prompt-lens` 根目录，评审缓存位于 `<PROMPT_LENS_HOME>/cache/review/`。
 
 ## 结构
 
@@ -75,4 +82,5 @@ reports/          扫描产出的报告
 - 返工词表是启发式的，会在真实数据上校准；精确判断交给 `review`。
 - Claude Code 没有显式轮次结束事件，工具全部返回即视为完成。
 - DSH 旧会话可能没有 token 用量；OpenCode 以会话级 token 为准。
-- 无头评审依赖本机 agent：`claude -p` 当前经由自定义网关返回空响应，`codex exec` 报模型与账号不匹配，两者都是环境问题，不是本工具的问题；流程可用 `--reviewer mock` 验证。
+- 无头评审依赖本机 agent：`claude -p` 当前经由自定义网关返回空响应，`codex exec` 报模型与账号不匹配，两者都是环境问题，不是本工具的问题；本机 claude / codex 不可用时可用 `dsh headless`（PATH 中没有 `dsh` 时会探测 macOS 应用路径 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`），流程也可用 `--reviewer mock` 离线验证。
+- `rules` 只基于规则指标与已有评审缓存做提炼，不调用模型；测试与演示使用假 `dsh` 脚本 / 合成输入验证命令构造与输出，未在测试中真实调用 LLM。

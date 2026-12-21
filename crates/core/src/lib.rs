@@ -3,6 +3,7 @@ pub mod attribution;
 pub mod metrics;
 pub mod redact;
 pub mod report;
+pub mod rules;
 pub mod review;
 pub mod schema;
 pub mod text;
