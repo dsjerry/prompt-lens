@@ -74,7 +74,7 @@ reports/          扫描产出的报告
 ## 已知限制
 
 - 返工词表是启发式的，会在真实数据上校准；精确判断交给 `review`。
-- Claude Code 没有显式轮次结束事件，工具全部返回即视为完成。
+- Claude Code 没有显式轮次结束事件：助手回复后工具全部返回（或无挂起工具）即视为完成，用户提问后尚无回复保持未知；会话按 `uuid`/`parentUuid` 取最后叶子的祖先链为主线，分支忽略，`type:"summary"` 不计轮次，缺 `uuid`/`parentUuid` 或链断时退回原文件顺序。
 - DSH 旧会话可能没有 token 用量；OpenCode 以会话级 token 为准。
 - Codex 适配器已按本机 rollout 核对（`response_item` 为主、`event_msg` 的 `task_started`/`task_complete`/`token_count`/`item_completed` 补充；`reasoning` 与 developer/system 注入不计入）。
 - Gemini CLI 与 Cursor 为 best-effort 静态解析：本机无官方 Gemini CLI 会话数据、未安装 Cursor，字段与存储结构未经真实数据核对；无法识别时只产出 warning 与空会话，不 panic。
