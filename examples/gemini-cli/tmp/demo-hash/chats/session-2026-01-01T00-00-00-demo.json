@@ -1,0 +1,49 @@
+{
+  "sessionId": "demo-gemini-session",
+  "projectHash": "demo-hash",
+  "startTime": "2026-01-01T00:00:00.000Z",
+  "lastUpdated": "2026-01-01T00:00:08.000Z",
+  "messages": [
+    {
+      "id": "m1",
+      "timestamp": "2026-01-01T00:00:01.000Z",
+      "type": "user",
+      "content": "DEMO: summarize src/lib.rs"
+    },
+    {
+      "id": "m2",
+      "timestamp": "2026-01-01T00:00:03.000Z",
+      "type": "gemini",
+      "content": "DEMO: I will read src/lib.rs.",
+      "model": "demo-gemini-model",
+      "tokens": {"input": 500, "output": 40, "cached": 100},
+      "toolCalls": [
+        {"id": "tc1", "name": "read_file", "args": {"path": "src/lib.rs"}, "status": "success", "result": "DEMO file content"}
+      ]
+    },
+    {
+      "id": "m3",
+      "timestamp": "2026-01-01T00:00:05.000Z",
+      "type": "gemini",
+      "content": "DEMO: summary done.",
+      "tokens": {"input": 200, "output": 30, "cached": 0}
+    },
+    {
+      "id": "m4",
+      "timestamp": "2026-01-01T00:00:06.000Z",
+      "type": "user",
+      "content": "DEMO: now run the tests"
+    },
+    {
+      "id": "m5",
+      "timestamp": "2026-01-01T00:00:07.000Z",
+      "type": "gemini",
+      "content": "DEMO: test command failed.",
+      "model": "demo-gemini-model",
+      "tokens": {"input": 100, "output": 10, "cached": 0},
+      "toolCalls": [
+        {"id": "tc2", "name": "run_shell_command", "status": "error", "error": "DEMO: exit code 1"}
+      ]
+    }
+  ]
+}
