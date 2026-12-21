@@ -72,9 +72,14 @@ crates/core       schema / adapter trait / metrics / attribution / review / repo
 crates/adapters   dsh（zstd jsonl）/ opencode（SQLite 只读）/ claude-code / codex（rollout jsonl）/ gemini-cli / cursor（best-effort）/ generic
 crates/cli        prompt-lens 二进制
 plugins/dsh       DSH 插件：index.js（Host，/prompt-lens 斜杠命令）+ client.js（浏览器端富文本渲染）
-docs/formats.md   本机核对到的会话格式（Codex 已核对；Gemini CLI / Cursor 为 best-effort 猜测）
-examples/         合成脱敏小样例：codex/、gemini-cli/、cursor/（均为 DEMO 假数据）
+plugins/opencode  OpenCode 插件桥接：事件 → ~/.prompt-lens/inbox/<session>.jsonl（供 suggest 读取）
+examples/         合成脱敏小样例：codex/、gemini-cli/、cursor/、claude-code/、generic/（均为 DEMO 假数据）
+scripts/bench.sh  可重复性能基准（合成数据，不读真实会话）
+docs/formats.md   本机核对到的会话格式（Codex / Claude Code 已核对；Gemini CLI / Cursor 为 best-effort 猜测）
+docs/distribution.md  分发方案（cargo install / Homebrew / npm optionalDependencies / dsh plugin）
+docs/benchmarks.md    基准脚本用法与最近本机结果
 docs/plan/        设计与计划（00 概览 → 06 风险），进度与后续候选见 docs/plan/05-实施计划.md
+.github/workflows/ci.yml  CI：cargo test / release build / 两个插件 node --test
 reports/          扫描产出的报告
 ```
 
@@ -98,6 +103,29 @@ reports/          扫描产出的报告
 | `/prompt-lens open` | 用系统默认应用打开最近一份完整报告 |
 
 插件还会监听宿主 `session/event` 的 `turn/end` 并写入 inbox（`<root>/inbox/<session>.jsonl`）。完整说明见 `plugins/dsh/README.md`。
+
+## OpenCode 插件桥接
+
+`plugins/opencode` 是纯 Node 内置模块的单文件插件：监听 OpenCode 会话事件（防御式兼容插件 API V1 工厂与 V2 `{ id, server }` 描述符，事件 `session.*`、`message.*`、`tool.after` / `tool.execute.after` 等），把每轮摘要追加到共享 inbox：
+
+- 根目录：`PROMPT_LENS_HOME` 非空则用它，否则 `$HOME/.prompt-lens`；文件为 `<root>/inbox/<安全化 sessionId>.jsonl`。
+- 每行 JSON：`ts, sessionId, source("opencode"), project, cwd, turn, userPrompt, assistantText, toolCalls, toolErrors, durationMs`；路径脱敏，错误吞掉不影响宿主。
+- 配置支持 `realtime`（`false` 完全不写）与 `inbox`（直接覆盖 inbox 目录）。
+
+本地加载（未在真实 OpenCode 端到端验证，详见 `plugins/opencode/README.md`）：
+
+```bash
+cp plugins/opencode/index.js ~/.config/opencode/plugins/prompt-lens.js
+# 重启 OpenCode；每轮结束后用 prompt-lens suggest [--json] 读取最新事件
+cd plugins/opencode && node --test test/plugin.test.mjs
+```
+
+## 分发与工程质量
+
+- 分发方案与未验证限制：`docs/distribution.md`（`cargo install --path crates/cli --locked`、Homebrew tap、npm `optionalDependencies` 平台二进制、`dsh plugin add <git 地址>` 与 PATH 检测）。
+- 性能基准：`docs/benchmarks.md` / `scripts/bench.sh`（合成 jsonl，不依赖真实会话；最近本机 50×50 约 10000 行：22–23 ms / 峰值约 7 MB）。
+- Golden 样例：`examples/generic/golden-session.jsonl` + `crates/adapters/tests/generic_golden.rs`（解析、usage、工具状态/耗时、返工归因、坏行容错）。
+- CI：`.github/workflows/ci.yml`（ubuntu + macos；`cargo test`、`cargo build --release`、`plugins/opencode` 与 `plugins/dsh` 的 `node --test`）。
 
 ## 分析口径
 
