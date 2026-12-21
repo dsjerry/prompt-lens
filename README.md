@@ -92,10 +92,12 @@ reports/          扫描产出的报告
 | `/prompt-lens here [--project X]` | 只扫当前项目 |
 | `/prompt-lens all [--since 30d]` | 扫描全部来源 |
 | `/prompt-lens review [N]` | 评审 N 轮 |
+| `/prompt-lens suggest` | 读取实时 inbox，给出最近一轮建议 |
+| `/prompt-lens rules [agents\|claude\|dsh]` | 导出规则片段并写入 `reports/rules-<format>.md` |
 | `/prompt-lens report` | 生成完整报告并返回路径 |
 | `/prompt-lens open` | 用系统默认应用打开最近一份完整报告 |
 
-完整说明见 `plugins/dsh/README.md`。
+插件还会监听宿主 `session/event` 的 `turn/end` 并写入 inbox（`<root>/inbox/<session>.jsonl`）。完整说明见 `plugins/dsh/README.md`。
 
 ## 分析口径
 

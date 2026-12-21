@@ -41,10 +41,29 @@ window.__ModuleLoader__.load({
       overflowWrap: 'anywhere',
       maxWidth: '100%',
     }
+    const TOP_ROW_STYLE = {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      marginBottom: 6,
+    }
     const HEAD_STYLE = {
       fontSize: 'var(--dsh-content-font-size-secondary, 12px)',
       color: 'var(--dsw-alias-label-secondary, rgba(128,128,128,0.9))',
-      marginBottom: 6,
+      flex: '1 1 auto',
+      minWidth: 0,
+    }
+    const COPY_BUTTON_STYLE = {
+      flex: '0 0 auto',
+      cursor: 'pointer',
+      border: '1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.3))',
+      borderRadius: 'var(--dsw-radius-sm, 6px)',
+      background: 'transparent',
+      color: 'var(--dsw-alias-label-secondary, rgba(128,128,128,0.9))',
+      fontSize: 'var(--dsh-content-font-size-secondary, 12px)',
+      lineHeight: 1.4,
+      padding: '2px 8px',
     }
     const TITLE_STYLE = {
       fontWeight: 600,
@@ -52,6 +71,43 @@ window.__ModuleLoader__.load({
     }
     const ERROR_COLOR = 'var(--dsw-alias-state-error-primary, #d14343)'
     const PLAIN_STYLE = { whiteSpace: 'pre-wrap', margin: 0 }
+
+    // 优先 navigator.clipboard.writeText，失败时退到 execCommand，再不行静默忽略。
+    function legacyCopy(value) {
+      try {
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function') return false
+        const body = document.body || document.documentElement
+        if (!body || typeof body.appendChild !== 'function') return false
+        const area = document.createElement('textarea')
+        area.value = value
+        area.setAttribute('readonly', '')
+        area.style.position = 'fixed'
+        area.style.top = '-1000px'
+        area.style.opacity = '0'
+        body.appendChild(area)
+        if (typeof area.select === 'function') area.select()
+        const ok = typeof document.execCommand === 'function' ? document.execCommand('copy') : false
+        if (typeof body.removeChild === 'function') body.removeChild(area)
+        return !!ok
+      } catch {
+        return false
+      }
+    }
+
+    function copyText(text) {
+      const value = typeof text === 'string' ? text : String(text == null ? '' : text)
+      if (!value) return false
+      try {
+        const nav = globalThis.navigator
+        const clipboard = nav && nav.clipboard
+        if (clipboard && typeof clipboard.writeText === 'function') {
+          const result = clipboard.writeText(value)
+          if (result && typeof result.catch === 'function') result.catch(() => { legacyCopy(value) })
+          return true
+        }
+      } catch { /* 落到降级路径 */ }
+      return legacyCopy(value)
+    }
 
     // node 即会话里的 command 节点：{ name, args, outcome: { kind, text } | null }
     function PromptLensCommandRow({ node }) {
@@ -63,9 +119,44 @@ window.__ModuleLoader__.load({
       const title = (lines[0] || '').trim()
       const body = lines.slice(1).join('\n').trim()
 
-      const head = `prompt-lens${node?.args ? ` ${node.args}` : ''}${running ? ' · 运行中…' : error ? ' · 失败' : ''}`
+      // 现有测试桩只提供 useState/useEffect 的最小实现，这里防御式调用保持兼容
+      const stateHook = typeof react.useState === 'function' ? react.useState(false) : [false, () => {}]
+      const copied = Boolean(stateHook && stateHook[0])
+      const setCopied = stateHook && typeof stateHook[1] === 'function' ? stateHook[1] : () => {}
+      if (typeof react.useEffect === 'function') {
+        react.useEffect(() => {
+          if (!copied) return undefined
+          try {
+            if (typeof setTimeout !== 'function') return undefined
+            const timer = setTimeout(() => { try { setCopied(false) } catch { /* 忽略 */ } }, 1500)
+            return () => clearTimeout(timer)
+          } catch {
+            return undefined
+          }
+        }, [copied])
+      }
+      const handleCopy = () => {
+        if (!text) return
+        copyText(text)
+        try { setCopied(true) } catch { /* 忽略 */ }
+      }
 
-      const children = [jsxRuntime.jsx('div', { key: 'head', style: HEAD_STYLE, children: head })]
+      const head = `prompt-lens${node?.args ? ` ${node.args}` : ''}${running ? ' · 运行中…' : error ? ' · 失败' : ''}`
+      const copyButton = !running && text
+        ? jsxRuntime.jsx('button', {
+            key: 'copy',
+            type: 'button',
+            onClick: handleCopy,
+            'aria-label': copied ? '已复制' : '复制结果',
+            title: '复制结果',
+            style: COPY_BUTTON_STYLE,
+            children: copied ? '已复制' : '复制',
+          })
+        : null
+
+      const topRowChildren = [jsxRuntime.jsx('div', { key: 'head', style: HEAD_STYLE, children: head })]
+      if (copyButton) topRowChildren.push(copyButton)
+      const children = [jsxRuntime.jsx('div', { key: 'top', style: TOP_ROW_STYLE, children: topRowChildren })]
       if (!running) {
         if (title) children.push(jsxRuntime.jsx('div', { key: 'title', style: { ...TITLE_STYLE, ...(error ? { color: ERROR_COLOR } : {}) }, children: title }))
         if (body) {
@@ -89,6 +180,7 @@ window.__ModuleLoader__.load({
     exports.apply = apply
     exports.inject = inject
     exports.PromptLensCommandRow = PromptLensCommandRow
+    exports.copyText = copyText
     return module.exports
   },
 })

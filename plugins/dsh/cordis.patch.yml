@@ -1,9 +1,13 @@
 # 本 bundle 的 patch 层：注册 PromptLens 的 Host 插件。
-# 插件只负责找到 prompt-lens 二进制、转发 /prompt-lens 命令并渲染摘要；
+# 插件只负责找到 prompt-lens 二进制、转发 /prompt-lens 命令、渲染摘要，
+# 并把宿主 session/event 的 turn/end 摘要追加到 inbox 供 CLI suggest 使用。
 # 可选 config：
 #   bin:        prompt-lens 可执行文件路径（默认依次找仓库 target/release、~/.cargo/bin、PATH）
 #   since:      默认时间范围（默认 all）
 #   timeoutMs:  单次调用超时（默认 60000）
+#   reviewer:   review 默认评审器（auto|mock|claude|codex|dsh；review 未显式指定 --reviewer 时透传）
+#   sample:     review 默认轮数（默认 5）
+#   realtime:   是否监听宿主 session/event 的 turn/end 并写入 inbox（默认 true；设 false 关闭）
 - insert:
     - id: prompt-lens-host
       name: '@local/dsh-prompt-lens'
