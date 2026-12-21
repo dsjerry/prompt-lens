@@ -2,7 +2,7 @@
 
 跨 CLI 的 AI 协作质量诊断器（Rust）。扫描本机 DSH / OpenCode / Claude Code / Codex CLI / Gemini CLI / Cursor 的历史会话，把每一轮「用户指令 + 模型回答 + 工具结果」作为分析单元，输出确定性指标、疑似返工归因和报告；可选调用本机无头 agent 做逐轮评审并生成改写建议。
 
-> 状态：M1 完成（扫描 + 指标 + 规则归因 + 报告），M2 的评审流程已实现但依赖本机 `claude -p` / `codex exec` 可用；M4 扩展适配器的 Codex / Gemini CLI / Cursor 静态解析已接入（Gemini CLI / Cursor 为 best-effort）。
+> 状态：M1 完成（扫描 + 指标 + 规则归因 + 报告）；M2 的评审流程已实现但依赖本机无头 agent；M4 的扩展适配器（Codex / Gemini CLI / Cursor，后两者为 best-effort）与实时入口（`hook` / `suggest` / `init` / `uninstall`）已实现。
 
 ## 构建与运行
 
@@ -17,6 +17,14 @@ cargo build --release -j 4
 ./target/release/prompt-lens review --reviewer mock --sample 4   # 离线验证流程
 ./target/release/prompt-lens review --export-rules agents.md     # 导出规则片段
 ./target/release/prompt-lens scan --source generic --path ./some.jsonl  # 任意 jsonl 兜底
+
+# 实时接入（hooks + inbox）
+./target/release/prompt-lens init --source claude-code --dry-run   # 预览 hooks 配置 diff（不写入）
+./target/release/prompt-lens init --source codex                  # 写入 ~/.codex/hooks.json（先备份）
+printf '{"session_id":"s1","cwd":"/tmp/demo"}' | ./target/release/prompt-lens hook claude Stop
+./target/release/prompt-lens suggest                              # 读取 inbox 最新一条给建议
+./target/release/prompt-lens suggest --json --watch               # 持续监听并输出 JSON
+./target/release/prompt-lens uninstall --source claude-code       # 只移除 prompt-lens hook 条目
 ```
 
 依赖：Rust 1.80+，`rusqlite` 与 `zstd` 均为 bundled，无需系统库。首次编译需拉取 crates（如需代理：`export https_proxy=http://127.0.0.1:7890`）。
@@ -27,10 +35,28 @@ cargo build --release -j 4
 |---|---|
 | `scan` | 扫描并输出确定性指标报告（终端摘要 + markdown） |
 | `review` | 在 scan 基础上挑轮次做 LLM 评审，修正归因、给出改写与规则片段 |
-| `doctors` | 检测全部适配器（DSH / OpenCode / Claude Code / Codex / Gemini CLI / Cursor / generic）与 claude / codex 无头模式 |
+| `hook <claude\|codex> <Event>` | hooks 配置调用的入口：从 stdin 读事件 JSON，安静写入 inbox（不调模型、不重扫） |
+| `suggest` | 读取 inbox 最新一条事件，规则快速给出 1–3 条可复制建议；`--watch` 轮询新事件 |
+| `init` | 安装/更新 hooks 配置：备份原文件、打印 unified diff、保留已有 hooks、按 command 去重幂等 |
+| `uninstall` | 移除 hooks 配置里 command 含 `prompt-lens hook` 的条目，保留其他 hooks，同样备份 + diff |
+| `doctors` | 检测全部适配器（DSH / OpenCode / Claude Code / Codex / Gemini CLI / Cursor / generic）与无头评审器（claude / codex / dsh） |
 
 `scan` 参数：`--source dsh,opencode,claude-code,codex,gemini-cli,cursor,generic`（默认即全部来源；generic 需配 `--path`）、`--since 30d|12h|all`、`--project <子串>`、`--path <jsonl>`、`--out <md>`、`--json`、`--max-lines`、`--limit`、`--no-redact`。
 `review` 额外参数：`--sample N`、`--reviewer auto|mock|claude|codex`、`--yes`、`--timeout`、`--no-cache`、`--export-rules <file>`。
+`suggest` 参数：`--watch`（250ms 轮询新追加事件，Ctrl-C 结束）、`--json`（稳定 JSON：`sessionId/source/project/ts/suggestions`）、`--review`（可选调用本机无头 agent，失败自动降级为规则建议）。
+`hook` 参数：位置参数 `<claude|codex>` 与 `<Event>`（如 `Stop` / `SessionEnd` / `Interrupt`）；stdin 缺字段或坏 JSON、未知事件均安静退出码 0。
+`init` 参数：`--source claude-code|codex`（默认 `claude-code`，默认路径 `~/.claude/settings.json` / `~/.codex/hooks.json`）、`--config <path>`（覆盖配置路径，便于测试）、`--dry-run`（只打印 diff，不写入/不备份）。文件已存在时先备份为 `<file>.bak-<timestamp>`。
+`uninstall` 参数：`--source claude-code|codex`、`--config <path>`。
+
+### 实时 inbox 契约
+
+数据根目录优先取 `PROMPT_LENS_HOME`（非空），否则 `$HOME/.prompt-lens`；inbox 为 `<root>/inbox/`。每行一个 JSON 对象，文件名由 sessionId 安全化（只保留 `[A-Za-z0-9._-]`，其他替换为 `_`），只追加写入：
+
+```json
+{"ts":1797865266210,"sessionId":"...","source":"dsh|opencode|claude-code|codex","project":"demo","cwd":"~/demo","turn":1,"userPrompt":"...","assistantText":"...","toolCalls":2,"toolErrors":1,"durationMs":1200}
+```
+
+`prompt-lens hook` 从事件 JSON 提取 `session_id/sessionId`、`cwd`、`transcript_path`、`stop_hook_active` 等，并从事件或 transcript jsonl（Claude Code / Codex rollout）读取最后一轮后按上述格式追加；路径默认脱敏。
 
 ## 结构
 
