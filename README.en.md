@@ -1,0 +1,239 @@
+# PromptLens
+
+**A cross-CLI AI collaboration quality analyzer.** It scans local session history from DSH / OpenCode / Claude Code / Codex CLI / Gemini CLI / Cursor, treats each turn as a unit of **user instruction + assistant response + tool results**, and outputs deterministic metrics, likely-rework attribution, optional LLM reviews, and copy-ready rewrite/rule snippets.
+
+[简体中文](README.md) | [English](README.en.md)
+
+[![CI](https://github.com/dsjerry/prompt-lens/actions/workflows/ci.yml/badge.svg)](https://github.com/dsjerry/prompt-lens/actions/workflows/ci.yml)
+![Rust](https://img.shields.io/badge/Rust-1.80%2B-orange)
+
+> Status: M0–M4 are implemented (static adapters, metrics and attribution, headless-agent review, `rules` export, realtime hooks / inbox, DSH and OpenCode plugin bridges, CI and benchmarks). Items still needing verification in a real environment are tracked in [`docs/plan/05-实施计划.md`](docs/plan/05-实施计划.md) (Chinese).
+
+## What it solves
+
+Reading only your prompts mistakes "the model got it wrong" for "the user was unclear." PromptLens analyzes the whole turn, attributes rework first, and then gives matching advice:
+
+| Attribution | Meaning | Suggested direction |
+|---|---|---|
+| `UnclearPrompt` | Missing constraints, context, or acceptance criteria | Rewrite the prompt |
+| `ModelMisread` | Instructions were clear, but the model went off track or ignored constraints | Add examples, split the task |
+| `ToolFailure` | A tool or environment failure caused the rework | Switch tools or isolate the failing step |
+| `ScopeChange` | A normal change of requirements, not a quality issue | No prompt change needed |
+
+Core design:
+
+- **Whole-turn analysis**: user instruction, assistant response, and tool results together, not prompts alone.
+- **Deterministic first**: metrics that can be computed with rules or statistics are not sent to an LLM; the LLM only refines attribution and rewrites.
+- **Local-first and lightweight**: a single Rust binary, streaming reads, read-only SQLite, no background daemon by default; absolute paths are redacted by default.
+- **Thin plugins**: the DSH / OpenCode plugins only call the CLI's JSON output and render it; they contain no parsing or metrics logic.
+
+## Supported sources
+
+| Source | Static scan | Realtime | Status |
+|---|---|---|---|
+| **DSH** | `~/.dsh/sessions` (zstd jsonl v4) | DSH plugin `turn/end` → inbox | Verified, implemented |
+| **OpenCode** | `~/.local/share/opencode/opencode.db` (read-only SQLite) | `plugins/opencode` event bridge | Verified; bridge pending real-runtime validation |
+| **Claude Code** | `~/.claude/projects/**/*.jsonl` | `hook` + `init` | Verified, implemented |
+| **Codex CLI** | `~/.codex/sessions/**/rollout-*.jsonl` | `hook` + `init` | Verified, implemented |
+| Gemini CLI | Best-effort file parsing | — | Needs real sample calibration |
+| Cursor | Best-effort file parsing | — | Needs real sample calibration |
+| generic | Any jsonl passed via `--path` | — | Fallback (unnormalized) |
+
+## Quick start
+
+Requires Rust 1.80+. `rusqlite` and `zstd` are bundled, so no system libraries are needed.
+
+```bash
+cargo build --release --locked
+# Or install into ~/.cargo/bin
+cargo install --path crates/cli --locked
+```
+
+The examples below assume `prompt-lens` is on `PATH`; when running from the repository build directly, use `./target/release/prompt-lens`.
+
+### 1. Check your environment
+
+```bash
+prompt-lens doctors          # Detect data sources and headless reviewers (claude / codex / dsh)
+```
+
+### 2. Scan and report
+
+```bash
+prompt-lens scan                            # Terminal summary
+prompt-lens scan --out report.md            # Full markdown report
+prompt-lens scan --since 30d --project app  # Last 30 days / filter by project
+prompt-lens scan --json                     # Report JSON for plugins or frontends
+prompt-lens scan --source generic --path ./some.jsonl   # Fallback for arbitrary jsonl
+```
+
+### 3. LLM review
+
+Reuses any installed headless coding agent on your machine; no extra API key required. Turns are reviewed serially and cached by content hash.
+
+```bash
+prompt-lens review --sample 8 --yes               # auto: claude → codex → dsh
+prompt-lens review --reviewer dsh --sample 4 --yes
+prompt-lens review --reviewer mock --sample 4     # Offline flow validation
+prompt-lens review --export-rules agents.md       # Export only review-produced rules
+```
+
+### 4. Rule extraction and export
+
+No model call. Aggregates, deduplicates, and ranks collaboration rules from scan metrics and cached reviews, then exports `AGENTS.md` / `CLAUDE.md` / DSH rule snippets.
+
+```bash
+prompt-lens rules --format agents --out AGENTS.md
+prompt-lens rules --json
+```
+
+### 5. Realtime integration
+
+```bash
+prompt-lens init --source claude-code --dry-run   # Preview the hooks config diff, write nothing
+prompt-lens init --source claude-code             # Write ~/.claude/settings.json (backup first)
+prompt-lens init --source codex                   # Write ~/.codex/hooks.json (backup first)
+
+printf '{"session_id":"s1","cwd":"/tmp/demo"}' | prompt-lens hook claude Stop
+
+prompt-lens suggest                               # Suggestions for the latest inbox event
+prompt-lens suggest --json --watch                # Watch for new events
+prompt-lens uninstall --source claude-code        # Remove only prompt-lens hook entries
+```
+
+`init` / `uninstall` back up existing config, print a unified diff, preserve other hooks (such as entries written by Orca), deduplicate by command, and are idempotent.
+
+## Command reference
+
+| Command | Purpose |
+|---|---|
+| `scan` | Scan sessions and output a deterministic metrics report |
+| `review` | Select turns from the scan for LLM review, refine attribution, and produce rewrites |
+| `rules` | Extract collaboration rules from metrics and cached reviews without a model call |
+| `suggest` | Read the realtime inbox and produce 1–3 rule-based suggestions (`--review` optionally calls a model, falling back on failure) |
+| `hook <claude\|codex> <Event>` | Entry point for hooks: reads an event from stdin and silently writes the inbox |
+| `init` / `uninstall` | Install or remove hooks config (backup + diff + never overwrite existing entries) |
+| `doctors` | Detect data sources and headless reviewers |
+
+Shared options (`scan` / `review` / `rules`):
+
+```text
+--source <csv>         dsh,opencode,claude-code,codex,gemini-cli,cursor,generic (all by default)
+--since <30d|12h|all>  Time window (all by default)
+--project <substr>     Project name filter
+--path <file-or-dir>   Explicit path for the generic source; repeatable
+--out <file>           Write a markdown report
+--json                 Print JSON to stdout
+--max-lines <N>        Per-session line limit (default 50000)
+--limit <N>            Maximum number of sessions to analyze
+--no-redact            Disable path redaction
+```
+
+Extra options:
+
+- `review`: `--sample <N>` (default 8), `--reviewer auto|mock|claude|codex|dsh`, `--yes`, `--timeout <seconds>` (default 60), `--no-cache`, `--export-rules <file>`.
+- `rules`: `--format agents|claude|dsh` (all three groups by default).
+- `suggest`: `--watch` (250 ms polling), `--json`, `--review`.
+- `init` / `uninstall`: `--source claude-code|codex`, `--config <path>`; `init` also accepts `--dry-run`.
+
+## Data directory and privacy
+
+The data root is `PROMPT_LENS_HOME` when set and non-empty, otherwise `$HOME/.prompt-lens`:
+
+| Path | Content |
+|---|---|
+| `<root>/inbox/<session>.jsonl` | Realtime events written by the DSH / OpenCode plugins and `hook`, read by `suggest` |
+| `<root>/cache/review/` | Review cache |
+| `<root>/reports/` | Reports and rule snippets produced by plugins |
+
+- Reports redact absolute paths by default (`/Users/<name>/x` → `~/x`); disable with `--no-redact`.
+- Review sends only redacted user instructions, assistant excerpts, and tool summaries to the local headless agent; session data stays on your machine unless that agent sends it to its own backend.
+- The inbox is append-only, one JSON object per line:
+
+```json
+{"ts":1767225600000,"sessionId":"ses_abc","source":"dsh|opencode|claude-code|codex","project":"demo","cwd":"~/demo","turn":1,"userPrompt":"...","assistantText":"...","toolCalls":2,"toolErrors":1,"durationMs":1200}
+```
+
+## Plugins
+
+### DSH plugin (`plugins/dsh`)
+
+After registering `plugins/dsh` with your DSH desktop profile via a local link (see [`plugins/dsh/README.md`](plugins/dsh/README.md)):
+
+| Command | Purpose |
+|---|---|
+| `/prompt-lens` | Usage + environment check |
+| `/prompt-lens here [--project X]` | Scan the current project only |
+| `/prompt-lens all [--since 30d]` | Scan all sources |
+| `/prompt-lens review [N]` | Review N turns |
+| `/prompt-lens suggest` | Read the realtime inbox and suggest for the latest turn |
+| `/prompt-lens rules [agents\|claude\|dsh]` | Export rule snippets to `reports/rules-<format>.md` |
+| `/prompt-lens report` / `open` | Generate / open the full report |
+
+The plugin listens for the host's `session/event` `turn/end` events and writes them to the inbox; its cards support one-click copy for rules and suggestions (visuals need manual confirmation after restarting DSH).
+
+### OpenCode plugin (`plugins/opencode`)
+
+A single-file bridge using only Node built-in modules. It supports both the OpenCode plugin API V2 descriptor and the V1 factory, and appends per-turn summaries to the shared inbox:
+
+```bash
+mkdir -p ~/.config/opencode/plugins
+cp plugins/opencode/index.js ~/.config/opencode/plugins/prompt-lens.js
+# Restart OpenCode, then run prompt-lens suggest after each turn
+```
+
+See [`plugins/opencode/README.md`](plugins/opencode/README.md) (not yet validated end-to-end inside a real OpenCode runtime).
+
+## Project layout
+
+```text
+crates/core       schema / adapter trait / metrics / attribution / review / report / rules
+crates/adapters   dsh / opencode / claude-code / codex / gemini-cli / cursor / generic
+crates/cli        prompt-lens binary (scan / review / rules / suggest / hook / init / uninstall / doctors)
+plugins/dsh       DSH plugin: host slash commands + browser-side rich cards
+plugins/opencode  OpenCode bridge plugin: events → inbox
+examples/         Synthetic sanitized samples (claude-code / codex / gemini-cli / cursor / generic)
+scripts/bench.sh  Reproducible performance benchmark (synthetic data)
+docs/             Format notes, distribution plan, benchmarks, and design plan
+.github/          CI (ubuntu + macos; Rust tests + node tests for both plugins)
+```
+
+## Documentation
+
+- [`docs/formats.md`](docs/formats.md): session format notes and limitations (Chinese)
+- [`docs/distribution.md`](docs/distribution.md): distribution options and unverified channels (cargo / Homebrew / npm / dsh plugin)
+- [`docs/benchmarks.md`](docs/benchmarks.md): benchmark usage and latest local results
+- [`docs/plan/00-概览.md`](docs/plan/00-概览.md): design and implementation plan entry point; progress in [`docs/plan/05-实施计划.md`](docs/plan/05-实施计划.md)
+- [`plugins/dsh/README.md`](plugins/dsh/README.md), [`plugins/opencode/README.md`](plugins/opencode/README.md)
+
+## Development and tests
+
+```bash
+cargo test --workspace --locked
+cargo build --release --locked
+
+(cd plugins/dsh && node --test test/plugin.test.mjs test/client.test.mjs)
+(cd plugins/opencode && node --test test/plugin.test.mjs)
+
+bash -n scripts/bench.sh
+```
+
+CI runs the tests and release build above on `ubuntu-latest` and `macos-latest` with Node 22.
+
+## Analysis methodology
+
+- **Likely rework** (rules): the current turn contains correction words and is under 200 characters; or the previous turn errored / had at least half of its tool calls fail and the user retries; or the previous model turn ended with a question and the user replies very briefly. Greetings and "continue" do not count.
+- **Attribution** (rule-based, refinable by review): scope change > tool failure > model misread > unclear prompt > unattributed, each with evidence.
+- **Model-side metrics**: tool loops, tool failures / retries, self-corrections, whether a turn ends with a question, and outcome.
+- **Output**: terminal summary + markdown report; `--json` emits a stable `Report` object.
+
+## Known limitations
+
+- Rework word lists are heuristic and will be calibrated on real data; precise judgment is delegated to `review`.
+- Claude Code has no explicit turn-end event: a turn is considered done once all tool calls have returned (or none are pending); sessions follow the `uuid`/`parentUuid` ancestor chain of the last leaf as the main branch, ignore branches, do not count `type:"summary"` as a turn, and fall back to file order when `uuid`/`parentUuid` is missing or the chain breaks.
+- Old DSH sessions may lack token usage; OpenCode uses session-level tokens.
+- The Codex adapter was checked against local rollouts (`response_item` primary; `event_msg` `task_started`/`task_complete`/`token_count`/`item_completed` as supplements; `reasoning` and developer/system injections are excluded).
+- Gemini CLI and Cursor use best-effort static parsing: no official Gemini CLI session data was available locally and Cursor is not installed, so fields and storage layout are not verified against real data; unrecognized input produces warnings/empty sessions without panicking.
+- Headless review depends on local agents: `claude -p` / `codex exec` are currently affected by local gateway/account issues; use `dsh headless` (with a macOS app-path fallback when `dsh` is not on `PATH`) or `--reviewer mock`. Tests do not call a real LLM.
+- `rules` only extracts rules from metrics and cached reviews; it does not call a model.
+- Homebrew taps, npm packages, and plugin marketplace channels are not published yet; see [`docs/distribution.md`](docs/distribution.md).
