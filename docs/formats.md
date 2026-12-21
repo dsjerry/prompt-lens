@@ -36,5 +36,11 @@
 
 - 路径：`~/.claude/projects/<编码目录>/<session-id>.jsonl`。
 - 每行：`type` = user / assistant / summary；`message.content` 为字符串或块数组（text / tool_use / tool_result）；`message.usage{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`；`timestamp` 为 ISO 8601。
-- 没有显式轮次结束事件；工具调用全部返回即视为完成。
+- 事件链：user / assistant 事件带 `uuid` 与 `parentUuid`（根为 `null`），组成一棵事件树。
+  - 主线：取文件顺序中最后一个无子事件的叶子，沿 `parentUuid` 回溯到根再反转；同一 `parentUuid` 下的其他分支不进入主线。
+  - 压缩/摘要：`type:"summary"` 行（通常只有 `summary` 与 `leafUuid`，无 `uuid`/`parentUuid`）只作压缩标记，不作为轮次；压缩后若从新的根（`parentUuid` 为 `null` 或指向缺失 uuid）继续，各条根链按最早出现位置排序合并，不丢轮次。
+  - 兼容与容错：缺少 `uuid`/`parentUuid` 或 `parentUuid` 指向缺失事件（链断）时，按各链在原文件中的出现顺序处理；只有 `uuid` 的行按原文件顺序；简化的 `{role, content}` 行同样兼容。
+  - 坏 JSON 行跳过并汇总为 warning；`max_lines` 截断保留前 N 行并警告。
+- 过滤与回填：`isMeta` 及 `<command-name>` / `<local-command*>` / `<system-reminder>` / `Caveat:` 开头的用户内容不作为 prompt；`tool_result` 按 `tool_use_id` 回填工具成功/失败、错误摘要与耗时；`message.usage` 按轮次聚合。
+- 没有显式轮次结束事件；助手回复后所有工具调用均已返回（或无挂起工具）即视为完成，用户提问后尚无助手回复保持未知。
 - 本机：7 个会话文件，10 个用户轮次。

@@ -73,6 +73,6 @@ reports/          扫描产出的报告
 ## 已知限制
 
 - 返工词表是启发式的，会在真实数据上校准；精确判断交给 `review`。
-- Claude Code 没有显式轮次结束事件，工具全部返回即视为完成。
+- Claude Code 没有显式轮次结束事件：助手回复后工具全部返回（或无挂起工具）即视为完成，用户提问后尚无回复保持未知；会话按 `uuid`/`parentUuid` 取最后叶子的祖先链为主线，分支忽略，`type:"summary"` 不计轮次，缺 `uuid`/`parentUuid` 或链断时退回原文件顺序。
 - DSH 旧会话可能没有 token 用量；OpenCode 以会话级 token 为准。
 - 无头评审依赖本机 agent：`claude -p` 当前经由自定义网关返回空响应，`codex exec` 报模型与账号不匹配，两者都是环境问题，不是本工具的问题；流程可用 `--reviewer mock` 验证。
