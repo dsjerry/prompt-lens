@@ -1,0 +1,43 @@
+{
+  "id": "demo-cursor-chat",
+  "cwd": "/Users/demo/demo-project",
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "updatedAt": "2026-01-01T00:00:09.000Z",
+  "bubbles": [
+    {
+      "type": 1,
+      "timestamp": "2026-01-01T00:00:01.000Z",
+      "text": "DEMO: explain the failing test"
+    },
+    {
+      "type": 2,
+      "timestamp": "2026-01-01T00:00:03.000Z",
+      "text": "DEMO: I will inspect the test.",
+      "model": "demo-cursor-model",
+      "usage": {"input": 300, "output": 20, "cacheRead": 50},
+      "toolCalls": [
+        {"id": "t1", "name": "read_file", "status": "success"}
+      ]
+    },
+    {
+      "type": 2,
+      "timestamp": "2026-01-01T00:00:05.000Z",
+      "text": "DEMO: the test expects DEMO output.",
+      "usage": {"input": 150, "output": 15}
+    },
+    {
+      "type": 1,
+      "timestamp": "2026-01-01T00:00:06.000Z",
+      "text": "DEMO: fix it"
+    },
+    {
+      "type": 2,
+      "timestamp": "2026-01-01T00:00:08.000Z",
+      "text": "DEMO: fixed.",
+      "usage": {"input": 80, "output": 10},
+      "toolCalls": [
+        {"id": "t2", "name": "run_terminal_cmd", "status": "error", "error": "DEMO: command failed"}
+      ]
+    }
+  ]
+}

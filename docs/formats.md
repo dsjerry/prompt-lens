@@ -38,3 +38,40 @@
 - 每行：`type` = user / assistant / summary；`message.content` 为字符串或块数组（text / tool_use / tool_result）；`message.usage{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`；`timestamp` 为 ISO 8601。
 - 没有显式轮次结束事件；工具调用全部返回即视为完成。
 - 本机：7 个会话文件，10 个用户轮次。
+
+## Codex CLI（rollout jsonl，本机已核对）
+
+- 路径：`~/.codex/sessions/<YYYY>/<MM>/<DD>/rollout-*.jsonl`（递归匹配 `rollout-*.jsonl`；`id` 取文件名）。
+- 每行一个事件，顶层 `{timestamp(ISO 8601), ordinal?, type, payload}`。`type` 取值：`session_meta` / `response_item` / `event_msg` / `turn_context` / `token_usage_record` / `world_state`。
+- `session_meta`：`payload.cwd`、`payload.id/session_id`、`payload.timestamp`、`originator`、`cli_version`。
+- `turn_context`：`payload.cwd`、`payload.model`（用于补全项目名与模型）。
+- `response_item`（主数据源）：
+  - `payload.type = "message"`：`role` = user / assistant / developer；`content[]` 为块数组，块类型 `input_text` / `output_text` / `text`，取 `text`。
+  - `role=user` 里可能混入 `<environment_context>` / `<user_instructions>` 等注入文本，适配器按前缀过滤，不计入用户轮次。
+  - `payload.type = "function_call"` / `"custom_tool_call"` / `"local_shell_call"`：`name`、`call_id`、`arguments`（或 `input`）、`status`。
+  - `payload.type = "function_call_output"` / `"custom_tool_call_output"` / `"local_shell_call_output"`：`call_id`、`output`（字符串或 `[{type, text}]`），与调用配对后判定工具状态与耗时。
+- `event_msg`：
+  - `task_started` / `task_complete` / `turn_aborted`：轮次边界与结束状态（`turn_aborted.reason` = interrupted → 放弃）。
+  - `token_count`：`info.total_token_usage{input_tokens,cached_input_tokens,cache_write_input_tokens,output_tokens,reasoning_output_tokens,total_tokens}` 为会话累计；`info.last_token_usage` 为本请求增量（用于逐轮 usage）。`input_tokens` 含 `cached_input_tokens`，适配器换算成 `input = input_tokens - cached_input_tokens`、`cache_read = cached_input_tokens`，与 Claude 口径一致。
+  - 较新变体：`item_completed.item.type` = `UserMessage` / `AgentMessage` / `Reasoning` / `CommandExecution` / `FileChange` / `ImageView` / `Extension`。其中 `UserMessage`/`AgentMessage` 与 `response_item` 消息重复，仅在缺少 `response_item` 时回退使用；`CommandExecution` 带 `status`/`exit_code`/`aggregated_output`/`duration{secs,nanos}`，`FileChange` 带 `status`，用于补充紧随其后的工具输出状态。
+  - 旧版事件 `user_message` / `agent_message` / `exec_command_end` / `patch_apply_end` 也做了兼容回退。
+- 限制：`reasoning` 块（常为加密内容）不解析；`developer` / `system` 注入不计入用户输入；`max_lines` 按行截断并写入 warning；坏行与缺字段分别计数写入 warnings。token 语义来自本机 rollout（`input_tokens` 含缓存），其他 Codex 版本若字段口径不同需再核对。
+
+## Gemini CLI（best-effort，本机无官方 CLI 数据）
+
+- 已知路径：`~/.gemini/tmp/<project-hash>/chats/session-*.json`（会话记录），同级或上级目录的 `.project_root` 文本文件记录真实项目路径；同时扫描 `~/.gemini/history/` 下的 json / jsonl。本机 `~/.gemini` 下只有 Antigravity 数据（`antigravity-cli/conversations/*.db`、`config/projects/*.json`），**未作为 Gemini CLI 会话解析**。
+- 猜测的会话结构：顶层 `{sessionId, projectHash, startTime, lastUpdated, messages[]}`；`messages[]` 元素 `{id, timestamp, type: "user"|"gemini"|"info"|"error", content, model?, tokens?, toolCalls?}`。
+  - `tokens` 猜测字段：`input` / `output` / `cached`（也兼容 `*_tokens` 命名）。
+  - `toolCalls[]` 猜测字段：`id` / `name` / `args` / `status`（success / error / …）/ `result` / `error`。
+- 兼容性：若整文件不是 JSON，则退回按 jsonl 逐行解析；也支持顶层为消息数组的 `logs.json` 风格 `{sessionId, type, message, timestamp}`。
+- 限制：字段名与 `tokens` 口径未经官方 CLI 真实数据核对，解析为 best-effort：无法识别时产出带 warning 的空会话；坏行/缺字段计数，不 panic；`max_lines` 按消息条数（JSON）或行数（JSONL）截断。由于本机没有 `~/.gemini/tmp`，Gemini CLI 目前仅以合成样例验证。
+
+## Cursor（best-effort，本机未安装）
+
+- 候选路径：
+  - `~/.cursor/chats/**/*.{json,jsonl}`（若 `chats` 不存在则扫描 `~/.cursor` 浅层）
+  - macOS：`~/Library/Application Support/Cursor/User/workspaceStorage/*/state.vscdb` 与 `globalStorage/state.vscdb`
+  - Linux：`~/.config/Cursor/User/workspaceStorage/*/state.vscdb` 与 `globalStorage/state.vscdb`
+- `state.vscdb` 为 VS Code 风格 SQLite：`ItemTable(key, value)`，只读打开（`SQLITE_OPEN_READ_ONLY`）。适配器在所有含 JSON 的 value 中寻找「最像消息列表」的数组（键名提示 `messages` / `bubbles` / `conversation` / `history` / `chat` / `turns` 等，或元素同时有 role/type 与 text/content），取元素最多的一个；同一工作区目录下的 `workspace.json` 的 `folder` 字段用于推断项目名。
+- 猜测的消息字段：`role`/`type`/`sender`（`user`/`human`/`1` → 用户，`assistant`/`ai`/`bot`/`2` → 助手）；正文 `text` / `content` / `message` / `value`；`usage` / `tokens` 里 `input`/`output`/`cacheRead` 等；`toolCalls` / `toolInfo` 的 `name`/`status`/`error`/`result`。
+- 限制：Cursor 闭源，**没有真实会话数据核对**，格式随时可能变化；无法识别结构时只产出 warning 与空会话（CLI 会跳过空轮次会话）；`state.vscdb` 中若有多个聊天数组只取最大的一份，可能遗漏其它会话；JSON/JSONL 支持 `max_lines` 截断，坏行/缺字段计数，不 panic。
