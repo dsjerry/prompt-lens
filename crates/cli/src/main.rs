@@ -9,6 +9,10 @@ use prompt_lens_core::review::{self, Reviewer};
 use prompt_lens_core::schema::Session;
 use prompt_lens_core::text;
 
+mod hooks;
+mod inbox;
+mod suggest;
+
 #[derive(Parser)]
 #[command(name = "prompt-lens", version, about = "跨 CLI 的 AI 协作质量诊断：扫描会话、归因返工、给出改写建议")]
 struct Cli {
@@ -22,8 +26,60 @@ enum Cmd {
     Scan(ScanArgs),
     /// 扫描并用本机无头 agent 评审疑似返工轮
     Review(ReviewArgs),
+    /// 读取实时 inbox，给出最近一轮的建议
+    Suggest(SuggestArgs),
+    /// hooks 配置调用的入口：从 stdin 读取事件并写入 inbox
+    Hook(HookArgs),
+    /// 安装/更新 hooks 配置（备份 + diff + 追加）
+    Init(InitArgs),
+    /// 卸载 hooks 配置里的 prompt-lens 条目（备份 + diff）
+    Uninstall(UninstallArgs),
     /// 体检：检测各 CLI 的数据源是否可用
     Doctors,
+}
+
+#[derive(Args, Clone)]
+struct SuggestArgs {
+    /// 持续轮询新事件（250ms 间隔，Ctrl-C 结束）
+    #[arg(long)]
+    watch: bool,
+    /// 输出稳定 JSON
+    #[arg(long)]
+    json: bool,
+    /// 可选：调用本机无头 agent 生成建议（失败时降级为规则建议）
+    #[arg(long)]
+    review: bool,
+}
+
+#[derive(Args, Clone)]
+struct HookArgs {
+    /// claude | codex
+    source: String,
+    /// 事件名，如 Stop / SessionEnd / Interrupt
+    event: String,
+}
+
+#[derive(Args, Clone)]
+struct InitArgs {
+    /// claude-code | codex
+    #[arg(long, default_value = "claude-code")]
+    source: String,
+    /// 覆盖默认配置路径（便于测试）
+    #[arg(long)]
+    config: Option<std::path::PathBuf>,
+    /// 只打印 diff，不写入也不备份
+    #[arg(long)]
+    dry_run: bool,
+}
+
+#[derive(Args, Clone)]
+struct UninstallArgs {
+    /// claude-code | codex
+    #[arg(long, default_value = "claude-code")]
+    source: String,
+    /// 覆盖默认配置路径（便于测试）
+    #[arg(long)]
+    config: Option<std::path::PathBuf>,
 }
 
 #[derive(Args, Clone)]
@@ -102,6 +158,13 @@ fn main() -> Result<()> {
     match cli.cmd {
         Cmd::Scan(args) => cmd_scan(args),
         Cmd::Review(args) => cmd_review(args),
+        Cmd::Suggest(args) => suggest::run_suggest(args.watch, args.json, args.review),
+        Cmd::Hook(args) => {
+            hooks::run_hook_cli(&args.source, &args.event);
+            Ok(())
+        }
+        Cmd::Init(args) => cmd_init(args),
+        Cmd::Uninstall(args) => cmd_uninstall(args),
         Cmd::Doctors => cmd_doctors(),
     }
 }
@@ -389,5 +452,51 @@ fn cmd_review(args: ReviewArgs) -> Result<()> {
         std::fs::write(path, md).with_context(|| format!("写入 {path} 失败"))?;
         eprintln!("规则片段已写入 {path}（{n} 条）");
     }
+    Ok(())
+}
+
+fn resolve_config_path(source: hooks::HookSource, config: Option<std::path::PathBuf>) -> Result<std::path::PathBuf> {
+    match config {
+        Some(p) => Ok(p),
+        None => {
+            let home = std::env::var("HOME").context("HOME 未设置，无法定位默认配置路径")?;
+            Ok(source.default_config_path(std::path::Path::new(&home)))
+        }
+    }
+}
+
+fn print_config_change(change: &hooks::ConfigChange) {
+    if !change.changed {
+        println!("配置无需改动：{}", change.path.display());
+        return;
+    }
+    if !change.diff.is_empty() {
+        print!("{}", change.diff);
+    }
+    if change.dry_run {
+        println!("（dry-run）未写入 {}", change.path.display());
+    } else {
+        if let Some(b) = &change.backup {
+            println!("已备份原配置：{}", b.display());
+        }
+        println!("已写入：{}", change.path.display());
+    }
+}
+
+fn cmd_init(args: InitArgs) -> Result<()> {
+    let source = hooks::HookSource::parse(&args.source)
+        .with_context(|| format!("--source 只支持 claude-code | codex，收到 {}", args.source))?;
+    let path = resolve_config_path(source, args.config)?;
+    let change = hooks::init_file(&path, source, args.dry_run)?;
+    print_config_change(&change);
+    Ok(())
+}
+
+fn cmd_uninstall(args: UninstallArgs) -> Result<()> {
+    let source = hooks::HookSource::parse(&args.source)
+        .with_context(|| format!("--source 只支持 claude-code | codex，收到 {}", args.source))?;
+    let path = resolve_config_path(source, args.config)?;
+    let change = hooks::uninstall_file(&path, source)?;
+    print_config_change(&change);
     Ok(())
 }
