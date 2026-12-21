@@ -459,6 +459,28 @@ pub fn extract_event(
     })
 }
 
+/// Claude Code 在 Stop hook 期间才把本轮写入 transcript，实测文件会晚约 75ms 出现。
+/// 有界等待 transcript 就绪，避免 Stop 事件丢失 userPrompt / turn / durationMs。
+const TRANSCRIPT_WAIT_MS: u64 = 300;
+const TRANSCRIPT_POLL_MS: u64 = 20;
+
+fn read_transcript_when_ready(path: &str) -> Option<String> {
+    let mut waited = 0u64;
+    loop {
+        if let Ok(s) = fs::read_to_string(path) {
+            if !s.trim().is_empty() {
+                return Some(s);
+            }
+        }
+        if waited >= TRANSCRIPT_WAIT_MS {
+            return fs::read_to_string(path).ok().filter(|s| !s.trim().is_empty());
+        }
+        let step = TRANSCRIPT_POLL_MS.min(TRANSCRIPT_WAIT_MS - waited);
+        std::thread::sleep(std::time::Duration::from_millis(step));
+        waited += step;
+    }
+}
+
 /// 处理一个 hook 事件：成功写入返回 true；任何失败/未知事件都返回 false（不产生输出、不 panic）。
 pub fn process_hook_with_root(source_arg: &str, event_name: &str, raw_input: &str, root: &Path) -> bool {
     let Some((_, events)) = source_and_events(source_arg) else {
@@ -470,10 +492,7 @@ pub fn process_hook_with_root(source_arg: &str, event_name: &str, raw_input: &st
     let Some(hi) = parse_hook_input(raw_input) else {
         return false;
     };
-    let transcript = hi
-        .transcript_path
-        .as_deref()
-        .and_then(|p| fs::read_to_string(p).ok());
+    let transcript = hi.transcript_path.as_deref().and_then(read_transcript_when_ready);
     let Some(ev) = extract_event(source_arg, event_name, raw_input, transcript.as_deref(), text::now_ms()) else {
         return false;
     };
@@ -1100,6 +1119,54 @@ mod tests {
         // 再追加一条，保持只追加
         assert!(process_hook_with_root("claude", "Stop", &input, &dir));
         assert_eq!(read_events_file(&file).len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stop_event_waits_for_transcript_flush() {
+        let dir = temp_dir("wait");
+        let transcript_path = dir.join("late-transcript.jsonl");
+        let input = format!(
+            r#"{{"session_id":"late","cwd":"/Users/alice/proj","transcript_path":"{}","hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"done"}}"#,
+            transcript_path.display()
+        );
+        let writer_path = transcript_path.clone();
+        let handle = std::thread::spawn(move || {
+            // 模拟 Claude Code：Stop hook 启动时 transcript 尚未落盘
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            fs::write(
+                &writer_path,
+                r#"{"type":"user","message":{"role":"user","content":"do it"},"timestamp":"2026-12-21T10:00:00Z"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}]},"timestamp":"2026-12-21T10:00:00.040Z"}
+"#,
+            )
+            .unwrap();
+        });
+        assert!(process_hook_with_root("claude", "Stop", &input, &dir));
+        handle.join().unwrap();
+        let file = dir.join("inbox").join("late.jsonl");
+        let ev = parse_event_line(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(ev.session_id, "late");
+        assert_eq!(ev.user_prompt, "do it");
+        assert_eq!(ev.assistant_text, "done");
+        assert_eq!(ev.turn, 1);
+        assert_eq!(ev.duration_ms, Some(40));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_transcript_still_writes_direct_fields() {
+        let dir = temp_dir("missing-tx");
+        let input = format!(
+            r#"{{"session_id":"no-tx","cwd":"/Users/alice/proj","transcript_path":"{}","last_assistant_message":"OK"}}"#,
+            dir.join("never.jsonl").display()
+        );
+        assert!(process_hook_with_root("claude", "Stop", &input, &dir));
+        let file = dir.join("inbox").join("no-tx.jsonl");
+        let ev = parse_event_line(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(ev.assistant_text, "OK");
+        assert_eq!(ev.turn, 0);
+        assert_eq!(ev.duration_ms, None);
         let _ = fs::remove_dir_all(&dir);
     }
 
