@@ -566,11 +566,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn timeout_error_includes_partial_stderr() {
+        // 其他测试会临时改全局 PATH；这里同样串行化，且不依赖 PATH 里的 sleep。
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tmp_dir("fake-timeout");
         let script = write_exec(
             &dir,
             "fake-timeout",
-            "#!/bin/sh\necho 'warming up before hang' >&2\nsleep 5\n",
+            "#!/bin/sh\necho 'warming up before hang' >&2\nexec /bin/sleep 5\n",
         );
         let err = run_with_timeout(&script.to_string_lossy(), &[], 1).unwrap_err();
         assert!(err.contains("超时（1s）"), "err={err}");

@@ -7,7 +7,7 @@
 [![CI](https://github.com/dsjerry/prompt-lens/actions/workflows/ci.yml/badge.svg)](https://github.com/dsjerry/prompt-lens/actions/workflows/ci.yml)
 ![Rust](https://img.shields.io/badge/Rust-1.80%2B-orange)
 
-> Status: M0–M4 are implemented (static adapters, metrics and attribution, headless-agent review, `rules` export, realtime hooks / inbox, DSH and OpenCode plugin bridges, CI and benchmarks). Items still needing verification in a real environment are tracked in [`docs/plan/05-实施计划.md`](docs/plan/05-实施计划.md) (Chinese).
+> Status: M0–M4 are implemented and went through one round of real-environment validation (OpenCode v2.4.5 plugin loading and scan, DSH isolated headless plugin loading, real Claude Code / Codex hook triggers, and a real `dsh headless` review). Items still needing manual confirmation (DSH desktop GUI cards / copy button, real Gemini CLI / Cursor samples, release channels) are tracked in [`docs/plan/05-实施计划.md`](docs/plan/05-实施计划.md) (Chinese).
 
 ## What it solves
 
@@ -32,7 +32,7 @@ Core design:
 | Source | Static scan | Realtime | Status |
 |---|---|---|---|
 | **DSH** | `~/.dsh/sessions` (zstd jsonl v4) | DSH plugin `turn/end` → inbox | Verified, implemented |
-| **OpenCode** | `~/.local/share/opencode/opencode.db` (read-only SQLite) | `plugins/opencode` event bridge | Verified; bridge pending real-runtime validation |
+| **OpenCode** | `~/.local/share/opencode/opencode.db` (read-only SQLite, respects `XDG_DATA_HOME`) | `plugins/opencode` event bridge | Verified; plugin validated on v2.4.5 |
 | **Claude Code** | `~/.claude/projects/**/*.jsonl` | `hook` + `init` | Verified, implemented |
 | **Codex CLI** | `~/.codex/sessions/**/rollout-*.jsonl` | `hook` + `init` | Verified, implemented |
 | Gemini CLI | Best-effort file parsing | — | Needs real sample calibration |
@@ -182,7 +182,7 @@ cp plugins/opencode/index.js ~/.config/opencode/plugins/prompt-lens.js
 # Restart OpenCode, then run prompt-lens suggest after each turn
 ```
 
-See [`plugins/opencode/README.md`](plugins/opencode/README.md) (not yet validated end-to-end inside a real OpenCode runtime).
+See [`plugins/opencode/README.md`](plugins/opencode/README.md) (plugin loading, inbox, `suggest`, and `scan` validated in an isolated OpenCode v2.4.5 run; the V1 compatibility shape and other versions are untested).
 
 ## Project layout
 
@@ -234,6 +234,6 @@ CI runs the tests and release build above on `ubuntu-latest` and `macos-latest` 
 - Old DSH sessions may lack token usage; OpenCode uses session-level tokens.
 - The Codex adapter was checked against local rollouts (`response_item` primary; `event_msg` `task_started`/`task_complete`/`token_count`/`item_completed` as supplements; `reasoning` and developer/system injections are excluded).
 - Gemini CLI and Cursor use best-effort static parsing: no official Gemini CLI session data was available locally and Cursor is not installed, so fields and storage layout are not verified against real data; unrecognized input produces warnings/empty sessions without panicking.
-- Headless review depends on local agents: `claude -p` / `codex exec` are currently affected by local gateway/account issues; use `dsh headless` (with a macOS app-path fallback when `dsh` is not on `PATH`) or `--reviewer mock`. Tests do not call a real LLM.
+- Headless review depends on local agents and credentials: `dsh headless` needs a working provider/credential in the DSH profile (otherwise it reports `MISSING_CREDENTIAL`); local `claude -p` / `codex exec` are currently affected by gateway model recognition and account/network issues. Use `--reviewer mock` to validate the flow offline. CI tests do not call a real LLM.
 - `rules` only extracts rules from metrics and cached reviews; it does not call a model.
 - Homebrew taps, npm packages, and plugin marketplace channels are not published yet; see [`docs/distribution.md`](docs/distribution.md).

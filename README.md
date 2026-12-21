@@ -7,7 +7,7 @@
 [![CI](https://github.com/dsjerry/prompt-lens/actions/workflows/ci.yml/badge.svg)](https://github.com/dsjerry/prompt-lens/actions/workflows/ci.yml)
 ![Rust](https://img.shields.io/badge/Rust-1.80%2B-orange)
 
-> 状态：M0–M4 已实现（静态扫描、指标与归因、无头 agent 评审、`rules` 导出、实时 hook / inbox、DSH 与 OpenCode 插件桥接、CI 与基准）。仍需真实环境人工验证的项见 [`docs/plan/05-实施计划.md`](docs/plan/05-实施计划.md)。
+> 状态：M0–M4 已实现并完成一轮真实环境验证（OpenCode v2.4.5 插件加载与扫描、DSH 隔离 headless 插件加载、Claude Code / Codex 真实 hooks 触发、`dsh headless` 真实评审）。仍需人工确认的项（DSH desktop GUI 卡片/复制按钮、Gemini CLI / Cursor 真实样本、发布渠道）见 [`docs/plan/05-实施计划.md`](docs/plan/05-实施计划.md)。
 
 ## 它解决什么
 
@@ -32,7 +32,7 @@
 | 来源 | 静态扫描 | 实时接入 | 状态 |
 |---|---|---|---|
 | **DSH** | `~/.dsh/sessions`（zstd jsonl v4） | DSH 插件 `turn/end` → inbox | 已核对，已实现 |
-| **OpenCode** | `~/.local/share/opencode/opencode.db`（SQLite 只读） | `plugins/opencode` 事件桥接 | 已核对；桥接待真实运行时验证 |
+| **OpenCode** | `~/.local/share/opencode/opencode.db`（SQLite 只读，遵守 `XDG_DATA_HOME`） | `plugins/opencode` 事件桥接 | 已核对；插件已在 v2.4.5 实测 |
 | **Claude Code** | `~/.claude/projects/**/*.jsonl` | `hook` + `init` | 已核对，已实现 |
 | **Codex CLI** | `~/.codex/sessions/**/rollout-*.jsonl` | `hook` + `init` | 已核对，已实现 |
 | Gemini CLI | 文件解析（best-effort） | — | 待真实样本校准 |
@@ -182,7 +182,7 @@ cp plugins/opencode/index.js ~/.config/opencode/plugins/prompt-lens.js
 # 重启 OpenCode 后，每轮结束用 prompt-lens suggest 读取最新事件
 ```
 
-详见 [`plugins/opencode/README.md`](plugins/opencode/README.md)（尚未在真实 OpenCode 运行时端到端验证）。
+详见 [`plugins/opencode/README.md`](plugins/opencode/README.md)（已在 OpenCode v2.4.5 隔离环境实测插件加载、inbox、`suggest` 与 `scan`；V1 兼容形态与其他版本未实测）。
 
 ## 项目结构
 
@@ -234,6 +234,6 @@ CI 在 `ubuntu-latest` 与 `macos-latest`（Node 22）上运行上述测试与 r
 - DSH 旧会话可能没有 token 用量；OpenCode 以会话级 token 为准。
 - Codex 适配器已按本机 rollout 核对（`response_item` 为主，`event_msg` 的 `task_started`/`task_complete`/`token_count`/`item_completed` 补充；`reasoning` 与 developer/system 注入不计入）。
 - Gemini CLI 与 Cursor 为 best-effort 静态解析：本机无官方 Gemini CLI 会话数据、未安装 Cursor，字段与存储结构未经真实数据核对；无法识别时只产出 warning 与空会话，不 panic。
-- 无头评审依赖本机 agent：当前 `claude -p` / `codex exec` 受本机网关与账号环境影响，可用 `dsh headless`（PATH 中没有 `dsh` 时会探测 macOS 应用路径）或 `--reviewer mock`；测试未真实调用 LLM。
+- 无头评审依赖本机 agent 与凭据：`dsh headless` 需要在 DSH profile 中配置可用的 provider/凭据（缺少时报 `MISSING_CREDENTIAL`）；本机 `claude -p` / `codex exec` 当前分别受网关模型识别与账号/网络环境影响，可用 `--reviewer mock` 离线验证流程。CI 测试不调用真实 LLM。
 - `rules` 只基于规则指标与已有评审缓存做提炼，不调用模型。
 - Homebrew tap、npm 包与插件市场渠道尚未发布，见 [`docs/distribution.md`](docs/distribution.md)。
