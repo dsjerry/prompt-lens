@@ -26,7 +26,7 @@ PromptLens 的 DSH 前端（薄壳）。注册 `/prompt-lens` 斜杠命令，调
 
 收到 `turn/end` 时，插件从 `session.snapshotEvents()`（依次兼容 `session.events` / `session.ownEvents()`，并补上当前事件）折叠本轮信息：
 
-- `user/message`（优先 `source.kind === 'user'`，否则排除 runtime-context 等上下文消息）→ `userPrompt`
+- `user/message`（只取 `source.kind === 'user'`；DSH 0.3.0-rc.4 的 time-context / runtime-context / skill-catalog / agent-instructions / tool-jobs / retry / repeat-tool-reminder 等注入消息都忽略；仅缺少 `source.kind` 的旧事件回退兼容）→ `userPrompt`
 - `assistant/message` 的文本块 → `assistantText`
 - `tool/call` 事件数（没有时退回 assistant 消息里的 `tool-call` 块数）→ `toolCalls`
 - `tool/result` 中 `message.isError === true` 或带 `data.error` 的数量 → `toolErrors`
@@ -101,5 +101,5 @@ cd plugins/dsh && node --test test/plugin.test.mjs test/client.test.mjs
 ## 未在真实 DSH 中实测的说明
 
 - 本插件的命令、客户端卡片、复制按钮和 `turn/end → inbox` 已用 Node 测试（fake ctx / fake CLI / 测试桩）覆盖，但**尚未在重启后的真实 DSH desktop 里人工验证**：需要完全退出并重开 DSH 后确认 `/prompt-lens suggest`、`/prompt-lens rules` 的卡片渲染、复制按钮是否可点、以及真实 `session/event` 写入的 inbox 文件字段是否符合预期。
-- `ctx.on('session/event', ...)` 的签名与 `turn/end` / `user/message` / `assistant/message` / `tool/call` / `tool/result` 字段来自本机 DSH 0.3.0-rc.4 运行时源码探测；若宿主版本变化，插件会尽量兜底并安静跳过无法识别的字段。
+- `ctx.on('session/event', ...)` 的签名与 `turn/end` / `user/message` / `assistant/message` / `tool/call` / `tool/result` 字段来自本机 DSH 0.3.0-rc.4 运行时源码探测，并已用隔离 `DSH_HOME` 的真实 headless 运行验证插件加载与 `turn/end` 写入 inbox；桌面 GUI 里的卡片渲染、复制按钮仍待重启 DSH 后人工确认。若宿主版本变化，插件会尽量兜底并安静跳过无法识别的字段。
 - 真实 `prompt-lens suggest` / `prompt-lens rules` CLI 子命令由并行任务实现；插件按其 JSON 契约调用，当前测试使用假 CLI 验证透传与渲染，未对真实 CLI 输出做过端到端验证。

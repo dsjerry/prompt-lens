@@ -272,9 +272,14 @@ export function extractTurnRecord(session, event) {
   const range = startIndex >= 0 ? allEvents.slice(startIndex) : allEvents
 
   const userEvents = range.filter((e) => e?.type === 'user/message')
-  const preferred = userEvents.filter((e) => e?.data?.source?.kind === 'user')
-  const fallback = userEvents.filter((e) => !['runtime-context', 'tool', 'compact-checkpoint', 'subagent'].includes(e?.data?.source?.kind))
-  const chosenUsers = preferred.length > 0 ? preferred : fallback
+  // DSH 0.3.0-rc.4 的 user/message.source.kind 只有 'user' 是真实用户输入；其余是宿主/插件注入
+  // （time-context、runtime-context、skill-catalog、agent-instructions、tool-jobs、retry、
+  // repeat-tool-reminder、user-approval、model-selection 等）。只有缺少 source.kind 的旧事件
+  // 才回退按消息本身处理，不能把已知的上下文/提醒消息当成用户指令。
+  const hasUserKind = userEvents.some((e) => e?.data?.source?.kind === 'user')
+  const chosenUsers = hasUserKind
+    ? userEvents.filter((e) => e?.data?.source?.kind === 'user')
+    : userEvents.filter((e) => typeof e?.data?.source?.kind !== 'string')
   const userPrompt = chosenUsers
     .map((e) => contentText(eventMessage(e).content))
     .map((s) => s.trim())

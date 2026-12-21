@@ -258,6 +258,104 @@ test('turn/end 事件提取并写入 inbox：文件名安全化、字段完整�
   assert.equal(record.assistantText, 'done')
 })
 
+test('真实 DSH 0.3.0-rc.4 事件形状：只取 source.kind=user，忽略上下文/提醒注入', async () => {
+  const m = await import('../index.js')
+  // 字段形状依据本机 0.3.0-rc.4 会话与 --json 输出核对；内容为自造脱敏样例
+  const nonUserKinds = [
+    'time-context', 'runtime-context', 'skill-catalog', 'agent-instructions', 'tool-jobs',
+    'retry', 'repeat-tool-reminder', 'user-approval', 'model-selection', 'ptc-mode',
+  ]
+  const header = {
+    type: 'session',
+    version: 4,
+    id: 'session-00000000-0000-4000-8000-000000000001',
+    createdAt: 1700000000000,
+    cwd: '/Users/dsjerry/Work/demo',
+    isSeeded: false,
+    delegationDepth: 0,
+  }
+  const events = [
+    { type: 'permission/preset', seq: 0, time: 900, data: { preset: 'read-only' } },
+    { type: 'turn/start', seq: 1, time: 1000, data: { turn: 1 } },
+    {
+      type: 'user/message', seq: 2, time: 1010, surfaceOp: 'append',
+      data: { content: [{ type: 'text', text: '看看 /Users/dsjerry/Work/demo/a.ts 为什么失败' }], source: { kind: 'user' }, role: 'user', id: 'm1' },
+    },
+    {
+      type: 'user/message', seq: 3, time: 1011, surfaceOp: 'append',
+      data: { content: [{ type: 'text', text: 'runtime context 噪声' }], source: { kind: 'runtime-context', form: 'snapshot', sections: [] }, role: 'user', id: 'm2' },
+    },
+    {
+      type: 'user/message', seq: 4, time: 1012, surfaceOp: 'append',
+      data: { content: [{ type: 'text', text: 'skill catalog 噪声' }], source: { kind: 'skill-catalog', entries: [] }, role: 'user', id: 'm3' },
+    },
+    {
+      type: 'assistant/message', seq: 5, time: 1200, surfaceOp: 'append',
+      data: {
+        turn: 1,
+        step: 1,
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'reasoning', text: 'thinking' },
+            { type: 'text', text: 'done' },
+            { type: 'tool-call', id: 'c1', name: 'bash', arguments: '{}' },
+          ],
+          source: { kind: 'model' },
+          id: 'a1',
+        },
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15, cacheReadTokens: 2 },
+        stream: [],
+      },
+    },
+    { type: 'tool/call', seq: 6, time: 1300, data: { turn: 1, step: 1, callId: 'c1', name: 'bash', arguments: '{}' } },
+    {
+      type: 'tool/result', seq: 7, time: 1400,
+      data: {
+        turn: 1,
+        step: 1,
+        message: { role: 'tool', source: { kind: 'tool' }, toolCallId: 'c1', content: [{ type: 'text', text: 'boom' }], isError: true, id: 'tr1' },
+        meta: { cwd: '/Users/dsjerry/Work/demo', truncated: false },
+      },
+    },
+    { type: 'step/end', seq: 8, time: 1450, data: { turn: 1, step: 1 } },
+    { type: 'turn/end', seq: 9, time: 2500, data: { turn: 1, reason: { kind: 'completed' } } },
+    // 第二轮的 user/message 全是注入/提醒，没有 source.kind=user，不能把噪声当用户指令
+    { type: 'turn/start', seq: 10, time: 3000, data: { turn: 2 } },
+    ...nonUserKinds.map((kind, i) => ({
+      type: 'user/message', seq: 11 + i, time: 3010 + i, surfaceOp: 'append',
+      data: { content: [{ type: 'text', text: `${kind} 注入内容` }], source: { kind, form: 'snapshot' }, role: 'user', id: `n${i}` },
+    })),
+    { type: 'turn/end', seq: 30, time: 4000, data: { turn: 2, reason: { kind: 'error', error: { code: 'provider', message: 'boom' } } } },
+    // 旧事件缺少 source.kind 时仍按消息本身回退
+    { type: 'turn/start', seq: 31, time: 5000, data: { turn: 3 } },
+    { type: 'user/message', seq: 32, time: 5010, data: { content: [{ type: 'text', text: ' legacy prompt ' }], role: 'user' } },
+    { type: 'turn/end', seq: 33, time: 5500, data: { turn: 3, reason: { kind: 'completed' } } },
+  ]
+  const session = { id: header.id, header, snapshotEvents: () => events }
+
+  const first = m.extractTurnRecord(session, events[9])
+  assert.equal(first.sessionId, header.id)
+  assert.equal(first.project, 'demo')
+  assert.equal(first.cwd, header.cwd)
+  assert.equal(first.turn, 1)
+  assert.equal(first.userPrompt, '看看 ~/Work/demo/a.ts 为什么失败')
+  assert.equal(first.assistantText, 'done')
+  assert.equal(first.toolCalls, 1)
+  assert.equal(first.toolErrors, 1)
+  assert.equal(first.durationMs, 1500)
+  assert.equal(first.ts, 2500)
+
+  const second = m.extractTurnRecord(session, events[events.length - 4])
+  assert.equal(second.turn, 2)
+  assert.equal(second.userPrompt, '')
+  assert.equal(second.durationMs, 1000)
+
+  const third = m.extractTurnRecord(session, events[events.length - 1])
+  assert.equal(third.turn, 3)
+  assert.equal(third.userPrompt, 'legacy prompt')
+})
+
 test('realtime=false 不注册监听也不写 inbox；宿主没有事件 API 时安静跳过', async (t) => {
   const m = await import('../index.js')
   const tmp = makeTemp(t)
