@@ -14,9 +14,21 @@ use std::path::{Path, PathBuf};
 
 pub struct OpencodeAdapter;
 
-fn db_path() -> Result<PathBuf, String> {
-    let home = std::env::var("HOME").map_err(|_| "HOME 未设置".to_string())?;
+/// OpenCode v2 遵循 XDG_DATA_HOME（data = <XDG_DATA_HOME>/opencode）；未设置时用 $HOME/.local/share/opencode。
+fn db_path_from(xdg_data_home: Option<&str>, home: Option<&str>) -> Result<PathBuf, String> {
+    if let Some(xdg) = xdg_data_home {
+        if !xdg.trim().is_empty() {
+            return Ok(PathBuf::from(xdg).join("opencode/opencode.db"));
+        }
+    }
+    let home = home.ok_or_else(|| "HOME 未设置".to_string())?;
     Ok(PathBuf::from(home).join(".local/share/opencode/opencode.db"))
+}
+
+fn db_path() -> Result<PathBuf, String> {
+    let xdg = std::env::var("XDG_DATA_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    db_path_from(xdg.as_deref(), home.as_deref())
 }
 
 /// 只读打开；若 WAL/shm 不可用则复制一份再读，避免影响正在运行的 OpenCode
@@ -251,6 +263,23 @@ pub fn parse_session(db: &Path, session_id: &str) -> Result<Session, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn db_path_respects_xdg_data_home_and_home_fallback() {
+        assert_eq!(
+            db_path_from(Some("/x/data"), Some("/h")).unwrap(),
+            PathBuf::from("/x/data/opencode/opencode.db")
+        );
+        assert_eq!(
+            db_path_from(Some(""), Some("/h")).unwrap(),
+            PathBuf::from("/h/.local/share/opencode/opencode.db")
+        );
+        assert_eq!(
+            db_path_from(None, Some("/h")).unwrap(),
+            PathBuf::from("/h/.local/share/opencode/opencode.db")
+        );
+        assert!(db_path_from(None, None).is_err());
+    }
 
     #[test]
     fn parses_v2_schema() {

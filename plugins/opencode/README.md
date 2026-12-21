@@ -4,12 +4,14 @@ PromptLens 的 OpenCode 薄插件：监听 OpenCode 会话事件，把每轮摘�
 
 ## 支持的 OpenCode 插件 API
 
-- **主目标：OpenCode 插件 API V2**（默认导出描述符 `{ id, server }`，`server` 为插件工厂；本机 OpenCode v2.4.5 的插件入口形态）。
-- **兼容：V1 工厂形态**（模块具名导出 `PromptLensPlugin(ctx, options)`，OpenCode 直接调用它拿 hook 表）。
-- 同一份 hook 表同时注册两代 hook 名：`event`、`tool.after`（V2）、`tool.execute.after`（V1）、`chat.message`（V1 兼容）、`dispose`。`tool.before` 为空实现（不拦截工具）。
-- 事件读取是防御式的：同时兼容 `{ type, properties }`、`{ type, data }`、`{ event: { type, properties } }` 和直接传事件对象；兼容 `session.idle` / `session.status(idle)` / `session.ended` / `session.error` 结束轮次，兼容 `message.updated` + `message.part.updated`（V1/V2 快照事件）与 `session.next.text.*` / `session.text.*`（V2 流式事件）、`tool.execute.after` / `tool.after` / `session.tool.success|failed` / `session.next.tool.*` 统计工具调用与失败。缺字段、坏事件、抛错 getter、inbox 不可写都不会向宿主抛错。
-
-> **未在真实 OpenCode 运行时端到端验证**：当前只用 `node --test` 的 fake ctx/事件验证了契约；字段名与事件形状参考本机安装的 OpenCode v2.4.5 的插件接口与事件模型。不同 OpenCode 版本可能调整字段名或插件加载方式，接入真实 OpenCode 后如 `suggest` 读不到事件，请对照日志检查事件形状（插件本身不会抛错中断会话）。
+- **主目标：OpenCode 插件 API V2（已在真实 v2.4.5 验证）**：默认导出 `{ id, server, setup }`。v2.4.5 的插件加载器要求 default 里有 `id` 以及 `effect` 或 `setup` 函数；只有 `{ id, server }` 会报 `Plugin must export a default definition with an id and an effect or setup function` 并跳过加载。`setup(ctx)` 中通过真实 v2 API 订阅：
+  - `ctx.location.directory` 取项目目录与项目名；
+  - `ctx.session.hook('prompt', cb)` 拿用户提示（`{ sessionID, messageID, prompt: { text }, delivery }`）；
+  - `ctx.event.subscribe({ signal })` 异步迭代真实事件 `{ type, data }`（`session.execution.started|succeeded|failed|interrupted`、`session.text.started|delta|ended`、`session.tool.called|success|failed`、`session.created|deleted` 等）；
+  - `ctx.tool.hook('execute.after', cb)` 拿工具结果（`{ sessionID, messageID, id, tool, status, result|error }`），与 `session.tool.success|failed` 按调用 id 去重；
+  - `setup` 返回 dispose 函数：中止订阅、注销 hook 并冲刷未写出的轮次。
+- **兼容：V1 工厂形态**（模块具名导出 `PromptLensPlugin(ctx, options)`，OpenCode 直接调用它拿 hook 表）。`server: PromptLensPlugin` 仍保留在默认描述符中以兼容旧形态。
+- 同一份桥接表同时处理两代事件名：V1/V2 快照事件（`message.updated` + `message.part.updated`）、V2 流式事件（`session.text.*` / `session.next.text.*`）、轮次结束（`session.idle` / `session.status(idle)` / `session.ended` / `session.error` / `session.execution.*`）与工具事件（`tool.execute.after` / `tool.after` / `session.tool.success|failed` / `session.next.tool.*`）。事件读取是防御式的：同时兼容 `{ type, properties }`、`{ type, data }`、`{ event: { type, properties } }` 和直接传事件对象；缺字段、坏事件、抛错 getter、inbox 不可写都不会向宿主抛错。
 
 ## 共享 inbox 契约
 
@@ -48,7 +50,7 @@ PromptLens 的 OpenCode 薄插件：监听 OpenCode 会话事件，把每轮摘�
    cp plugins/opencode/index.js ~/.config/opencode/plugins/prompt-lens.js
    ```
 
-2. 完全退出并重启 OpenCode（或重载插件）。文件导出 `{ id: 'prompt-lens-opencode', server: PromptLensPlugin }` 默认描述符与具名 `PromptLensPlugin` 工厂，按你的 OpenCode 版本支持的形态加载。
+2. 完全退出并重启 OpenCode（或重载插件）。文件导出 `{ id: 'prompt-lens-opencode', server: PromptLensPlugin, setup: setupPromptLensV2 }` 默认描述符与具名 `PromptLensPlugin` 工厂，按你的 OpenCode 版本支持的形态加载。真实 v2.4.5 加载成功时日志会出现 `msg="loading plugin" id=.../plugins/prompt-lens.js`，不再有 `failed to load plugin`。
 3. 每轮结束后应出现 `~/.prompt-lens/inbox/<sessionId>.jsonl`（或 `PROMPT_LENS_HOME/inbox/`）；用 `prompt-lens suggest [--json]` 读取最新一轮。
 
 如果要把插件放到项目级目录或通过 `opencode plugin add` 安装，需要先按你的 OpenCode 版本的插件文档确认包入口格式；本仓库尚未验证这些安装路径（见 `docs/distribution.md`）。
@@ -88,7 +90,7 @@ node --test test/plugin.test.mjs
 
 ## 已知限制
 
-- 未在真实 OpenCode 中端到端验证（见上）；OpenCode V1→V2 过渡期字段/加载方式可能变化。
-- 只保留每轮的文本与工具计数，不传 token/模型/完整消息结构；完整分析仍走 Rust 静态扫描（`~/.local/share/opencode/opencode.db`）。
+- 已在 OpenCode v2.4.5 真实验证；其他版本的字段/加载方式可能变化，升级 OpenCode 后请看日志确认插件是否加载并检查事件形状。
+- 只保留每轮的文本与工具计数，不传 token/模型/完整消息结构；完整分析仍走 Rust 静态扫描（`$XDG_DATA_HOME/opencode/opencode.db` 或 `~/.local/share/opencode/opencode.db`）。
 - 工具调用在 `message.part.updated`、`tool.after`/`tool.execute.after`、`session.tool.*` 多路事件同时出现时按 id 去重；若某版本各通道 id 完全不同，可能多计一次（`suggest` 只用粗略阈值）。
 - 写入是同步追加（每轮一次、量很小）；inbox 文件不会自动轮转或清理。
