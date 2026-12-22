@@ -51,7 +51,17 @@
 | Linux x86_64 / aarch64 | `prompt-lens-<tag>-linux-x86_64.tar.gz` / `...-linux-aarch64.tar.gz` |
 | Windows x86_64 | `prompt-lens-<tag>-windows-x86_64.zip` |
 
-压缩包内含二进制、两个插件（`plugins/dsh`、`plugins/opencode`）、文档与样例。也可以从源码构建（需要 Rust 1.80+；`rusqlite` 与 `zstd` 均为 bundled，无需系统库）：
+压缩包内含二进制、两个插件（`plugins/dsh`、`plugins/opencode`）、文档与样例。
+
+也可以通过 npm 安装（需 Node 18+，会按当前平台通过 `optionalDependencies` 自动装上对应二进制）：
+
+```bash
+npm install -g @dsjerry/prompt-lens
+# 平台二进制包：prompt-lens-darwin-arm64 / prompt-lens-darwin-x64 /
+# prompt-lens-linux-x64 / prompt-lens-linux-arm64 / prompt-lens-windows-x64
+```
+
+也可以从源码构建（需要 Rust 1.80+；`rusqlite` 与 `zstd` 均为 bundled，无需系统库）：
 
 ```bash
 cargo build --release --locked
@@ -206,10 +216,17 @@ prompt-lens suggest --json
 
 ### DSH 插件（`plugins/dsh`）
 
-Release 包与仓库都包含 `plugins/dsh`。先确保 `prompt-lens` 在 PATH 中（或稍后在 profile config 里配 `bin` 绝对路径），**完全退出 DSH** 后注册（`<pkg>` 为解压包目录或仓库根）：
+先确保 `prompt-lens` 在 PATH 中（`npm install -g @dsjerry/prompt-lens` 或 Release 包；也可在 profile config 里配 `bin` 绝对路径），**完全退出 DSH** 后注册 npm 包：
 
 ```bash
 # macOS；其他系统把命令换成你的 dsh 可执行文件
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop add prompt-lens-plugin-dsh
+```
+
+也可以使用 Release 包或仓库里的本地插件（`<pkg>` 为解压包目录或仓库根）：
+
+```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add "link:<pkg>/plugins/dsh"
 ```
@@ -226,18 +243,24 @@ Release 包与仓库都包含 `plugins/dsh`。先确保 `prompt-lens` 在 PATH �
 | `/prompt-lens rules [agents\|claude\|dsh]` | 导出规则片段并写入 `reports/rules-<format>.md` |
 | `/prompt-lens report` / `open` | 生成 / 打开完整报告 |
 
-插件监听宿主 `session/event` 的 `turn/end` 并写入 inbox；每轮结束可用 `/prompt-lens suggest` 看建议。profile 的 `cordis.patch.yml` 可覆盖 `prompt-lens-host` 的 `bin` / `since` / `timeoutMs` / `reviewer` / `sample` / `realtime`；卡片支持一键复制规则与建议（需重启 DSH 后人工确认视觉效果）。卸载：
+插件监听宿主 `session/event` 的 `turn/end` 并写入 inbox；每轮结束可用 `/prompt-lens suggest` 看建议。profile 的 `cordis.patch.yml` 可覆盖 `prompt-lens-host` 的 `bin` / `since` / `timeoutMs` / `reviewer` / `sample` / `realtime`；卡片支持一键复制规则与建议（需重启 DSH 后人工确认视觉效果）。卸载（npm 方式用 `prompt-lens-plugin-dsh`，本地 link 方式用 `@local/dsh-prompt-lens`）：
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop remove @local/dsh-prompt-lens
+  plugin --profile desktop remove prompt-lens-plugin-dsh
 ```
 
 完整说明见 [`plugins/dsh/README.md`](plugins/dsh/README.md)。
 
 ### OpenCode 插件（`plugins/opencode`）
 
-纯 Node 内置模块单文件桥接，兼容 OpenCode 插件 API V2 描述符与 V1 工厂，把每轮摘要追加到共享 inbox（无需 `npm install`）：
+纯 Node 内置模块单文件桥接，兼容 OpenCode 插件 API V2 描述符与 V1 工厂，把每轮摘要追加到共享 inbox。推荐用 OpenCode 终端命令安装：
+
+```bash
+opencode plugin add prompt-lens-plugin-opencode
+```
+
+也可以手动复制 Release 包或仓库里的单文件（无需额外依赖）：
 
 ```bash
 mkdir -p ~/.config/opencode/plugins

@@ -1,4 +1,4 @@
-# @local/dsh-prompt-lens
+# prompt-lens-plugin-dsh
 
 PromptLens 的 DSH 前端（薄壳）。注册 `/prompt-lens` 斜杠命令，调用本机 `prompt-lens` 二进制扫描会话，并把 `--json` 报告渲染成聊天里的摘要；同时监听宿主 `session/event` 的 `turn/end`，把每轮摘要追加到 inbox 供 `prompt-lens suggest` 使用。解析、指标、归因都在 CLI 里，插件不含任何分析逻辑。
 
@@ -56,23 +56,36 @@ DSH 对斜杠命令结果默认用「通用命令卡片」：纯文本、不解�
 
 ## 安装
 
-Release 包与仓库都包含 `plugins/dsh`。先确保 `prompt-lens` 可用（插件默认找 `../../target/release/prompt-lens`，其次 `~/.cargo/bin/prompt-lens`，最后 PATH；也可以稍后在 profile config 里用 `bin` 指定绝对路径）：
+先确保 `prompt-lens` 可用：`npm install -g @dsjerry/prompt-lens`（自动安装对应平台二进制，需 Node 18+），或从 [GitHub Releases](https://github.com/dsjerry/prompt-lens/releases) 下载二进制；从源码构建用 `cargo build --release`。插件也会按 `../../target/release/prompt-lens` → `~/.cargo/bin/prompt-lens` → PATH 的顺序探测，也可在 profile config 里用 `bin` 指定绝对路径。
+
+### 通过 npm 安装（推荐，一条命令）
+
+**完全退出 DSH** 后执行（macOS 用应用内 dsh CLI，其他系统换成你的 `dsh` 路径）：
 
 ```bash
-# 使用 GitHub Releases 包时解压即可；从源码构建时：
-cd <仓库目录> && cargo build --release -j 4
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop add prompt-lens-plugin-dsh
 ```
 
-**完全退出 DSH** 后注册本地 bundle（与 `dsh-doubao` 同一方式；`<pkg>` 为解压包目录或仓库根；macOS 用应用内 dsh CLI，其他系统换成你的 `dsh` 路径）：
+重开 DSH，输入 `/prompt-lens` 验证；`/prompt-lens suggest` 与 `/prompt-lens rules` 可验证实时 inbox 与规则导出。
+
+卸载：
+
+```bash
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop remove prompt-lens-plugin-dsh
+```
+
+### 本地 link（开发 / 离线，Release 包内也含插件）
+
+Release 包与仓库都包含 `plugins/dsh`（`<pkg>` 为解压包目录或仓库根）：
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add "link:<pkg>/plugins/dsh"
 ```
 
-重开 DSH，输入 `/prompt-lens` 验证；`/prompt-lens suggest` 与 `/prompt-lens rules` 可验证实时 inbox 与规则导出。
-
-卸载：
+以本地 link 安装时依赖名是 `@local/dsh-prompt-lens`，卸载用：
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \

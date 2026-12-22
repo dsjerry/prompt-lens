@@ -41,7 +41,17 @@ PromptLens 的 OpenCode 薄插件：监听 OpenCode 会话事件，把每轮摘�
 
 ## 在 OpenCode 中加载
 
-本插件是单文件 ESM（`index.js`），不需要 `npm install` 依赖。未发布到 npm；以下为本地加载方式（`<pkg>` 为 Release 包解压目录或仓库根）：
+本插件是单文件 ESM（`index.js`），不需要额外依赖。有两种安装方式：
+
+### 通过 npm 安装（推荐，一条命令）
+
+```bash
+opencode plugin add prompt-lens-plugin-opencode
+```
+
+`opencode plugin add` 接受 npm registry 包名（或 Git specifier），会自动写入 OpenCode 全局配置。安装 CLI 本体：`npm install -g @dsjerry/prompt-lens`（自动安装当前平台二进制，需 Node 18+）或从 [GitHub Releases](https://github.com/dsjerry/prompt-lens/releases) 下载。
+
+### 手动复制（离线 / Release 包内插件，`<pkg>` 为解压包目录或仓库根）
 
 1. 直接放入 OpenCode 全局插件目录（本机为 `~/.config/opencode/plugins/`；Windows 通常为 `%USERPROFILE%\.config\opencode\plugins\`，以 OpenCode 实际配置目录为准）：
 
@@ -53,7 +63,7 @@ PromptLens 的 OpenCode 薄插件：监听 OpenCode 会话事件，把每轮摘�
 2. 完全退出并重启 OpenCode（或重载插件）。文件导出 `{ id: 'prompt-lens-opencode', server: PromptLensPlugin, setup: setupPromptLensV2 }` 默认描述符与具名 `PromptLensPlugin` 工厂，按你的 OpenCode 版本支持的形态加载。真实 v2.4.5 加载成功时日志会出现 `msg="loading plugin" id=.../plugins/prompt-lens.js`，不再有 `failed to load plugin`。
 3. 每轮结束后应出现 `~/.prompt-lens/inbox/<sessionId>.jsonl`（或 `PROMPT_LENS_HOME/inbox/`）；用 `prompt-lens suggest [--json]` 读取最新一轮。若 `suggest` 无输出，先检查 inbox 目录与 OpenCode 日志里的插件加载记录；静态扫描 `prompt-lens scan --source opencode` 不依赖本插件。
 
-如果要把插件放到项目级目录或通过 `opencode plugin add` 安装，需要先按你的 OpenCode 版本的插件文档确认包入口格式；本仓库尚未验证这些安装路径（见 `docs/distribution.md`）。
+`opencode plugin add prompt-lens-plugin-opencode` 是推荐的终端安装方式；项目级目录或其他安装路径尚未实测（见 `docs/distribution.md`）。
 
 ## 配置
 

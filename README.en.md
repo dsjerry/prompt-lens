@@ -51,7 +51,17 @@ Download the prebuilt package for your platform from [GitHub Releases](https://g
 | Linux x86_64 / aarch64 | `prompt-lens-<tag>-linux-x86_64.tar.gz` / `...-linux-aarch64.tar.gz` |
 | Windows x86_64 | `prompt-lens-<tag>-windows-x86_64.zip` |
 
-Packages contain the binary, both plugins (`plugins/dsh`, `plugins/opencode`), docs, and examples. You can also build from source (Rust 1.80+; `rusqlite` and `zstd` are bundled, so no system libraries are needed):
+Packages contain the binary, both plugins (`plugins/dsh`, `plugins/opencode`), docs, and examples.
+
+You can also install via npm (Node 18+; the matching binary is pulled in through `optionalDependencies`):
+
+```bash
+npm install -g @dsjerry/prompt-lens
+# Platform binary packages: prompt-lens-darwin-arm64 / prompt-lens-darwin-x64 /
+# prompt-lens-linux-x64 / prompt-lens-linux-arm64 / prompt-lens-windows-x64
+```
+
+You can also build from source (Rust 1.80+; `rusqlite` and `zstd` are bundled, so no system libraries are needed):
 
 ```bash
 cargo build --release --locked
@@ -206,10 +216,17 @@ The data root is `PROMPT_LENS_HOME` when set and non-empty, otherwise `$HOME/.pr
 
 ### DSH plugin (`plugins/dsh`)
 
-Both the release package and the repository include `plugins/dsh`. Make sure `prompt-lens` is on `PATH` (or later set `bin` to an absolute path in the profile config), then **fully quit DSH** and register it (`<pkg>` is the extracted package or repository root):
+Make sure `prompt-lens` is on `PATH` (`npm install -g @dsjerry/prompt-lens` or the release package; or set `bin` to an absolute path in the profile config), then **fully quit DSH** and install the npm package:
 
 ```bash
 # macOS; on other systems use your own dsh executable
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop add prompt-lens-plugin-dsh
+```
+
+You can also install the local plugin from the release package or repository (`<pkg>` is the extracted package or repository root):
+
+```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add "link:<pkg>/plugins/dsh"
 ```
@@ -226,18 +243,24 @@ Reopen DSH and type `/prompt-lens` to verify:
 | `/prompt-lens rules [agents\|claude\|dsh]` | Export rule snippets to `reports/rules-<format>.md` |
 | `/prompt-lens report` / `open` | Generate / open the full report |
 
-The plugin listens for the host's `session/event` `turn/end` events and writes them to the inbox; after each turn, run `/prompt-lens suggest` for suggestions. In the profile's `cordis.patch.yml`, override `prompt-lens-host` config keys `bin` / `since` / `timeoutMs` / `reviewer` / `sample` / `realtime`; cards support one-click copy for rules and suggestions (visuals need manual confirmation after restarting DSH). Uninstall:
+The plugin listens for the host's `session/event` `turn/end` events and writes them to the inbox; after each turn, run `/prompt-lens suggest` for suggestions. In the profile's `cordis.patch.yml`, override `prompt-lens-host` config keys `bin` / `since` / `timeoutMs` / `reviewer` / `sample` / `realtime`; cards support one-click copy for rules and suggestions (visuals need manual confirmation after restarting DSH). Uninstall (`prompt-lens-plugin-dsh` for the npm install; `@local/dsh-prompt-lens` for a local link):
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop remove @local/dsh-prompt-lens
+  plugin --profile desktop remove prompt-lens-plugin-dsh
 ```
 
 See [`plugins/dsh/README.md`](plugins/dsh/README.md) for full details.
 
 ### OpenCode plugin (`plugins/opencode`)
 
-A single-file bridge using only Node built-in modules (no `npm install` needed). It supports both the OpenCode plugin API V2 descriptor and the V1 factory, and appends per-turn summaries to the shared inbox:
+A single-file bridge using only Node built-in modules. It supports both the OpenCode plugin API V2 descriptor and the V1 factory, and appends per-turn summaries to the shared inbox. Recommended terminal install:
+
+```bash
+opencode plugin add prompt-lens-plugin-opencode
+```
+
+You can also copy the single file from the release package or repository manually (no extra dependencies):
 
 ```bash
 mkdir -p ~/.config/opencode/plugins
