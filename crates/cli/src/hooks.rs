@@ -1104,8 +1104,8 @@ mod tests {
         )
         .unwrap();
         let input = format!(
-            r#"{{"session_id":"a/b c","cwd":"/Users/alice/proj","transcript_path":"{}"}}"#,
-            transcript_path.display()
+            r#"{{"session_id":"a/b c","cwd":"/Users/alice/proj","transcript_path":{}}}"#,
+            serde_json::to_string(&transcript_path.display().to_string()).unwrap()
         );
         assert!(process_hook_with_root("claude", "Stop", &input, &dir));
         let inbox = dir.join("inbox");
@@ -1127,8 +1127,8 @@ mod tests {
         let dir = temp_dir("wait");
         let transcript_path = dir.join("late-transcript.jsonl");
         let input = format!(
-            r#"{{"session_id":"late","cwd":"/Users/alice/proj","transcript_path":"{}","hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"done"}}"#,
-            transcript_path.display()
+            r#"{{"session_id":"late","cwd":"/Users/alice/proj","transcript_path":{},"hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"done"}}"#,
+            serde_json::to_string(&transcript_path.display().to_string()).unwrap()
         );
         let writer_path = transcript_path.clone();
         let handle = std::thread::spawn(move || {
@@ -1158,8 +1158,8 @@ mod tests {
     fn missing_transcript_still_writes_direct_fields() {
         let dir = temp_dir("missing-tx");
         let input = format!(
-            r#"{{"session_id":"no-tx","cwd":"/Users/alice/proj","transcript_path":"{}","last_assistant_message":"OK"}}"#,
-            dir.join("never.jsonl").display()
+            r#"{{"session_id":"no-tx","cwd":"/Users/alice/proj","transcript_path":{},"last_assistant_message":"OK"}}"#,
+            serde_json::to_string(&dir.join("never.jsonl").display().to_string()).unwrap()
         );
         assert!(process_hook_with_root("claude", "Stop", &input, &dir));
         let file = dir.join("inbox").join("no-tx.jsonl");
