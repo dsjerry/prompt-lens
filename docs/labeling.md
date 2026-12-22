@@ -1,0 +1,65 @@
+# 人工标注集与归因评估
+
+目的：给「四类返工归因」和「疑似返工检出」建立可复核的基准，让 README 里的准确率/召回率有真实标注支撑，而不是只靠演示。
+
+## 1. 抽样
+
+```bash
+# 默认最近全部会话，抽 150 轮：全部疑似返工轮 + 随机非返工轮补足
+prompt-lens sample --since 30d --n 150 --out prompt-lens-labels.csv
+
+# 只看 Claude Code / Codex，换种子可抽另一批
+prompt-lens sample --source claude-code,codex --since 30d --n 120 --seed 7 --out labels-2.csv
+```
+
+- 同一 `--seed` 输出稳定，可复查、可分批累加。
+- 输出与报告一致：路径已脱敏（`/Users/<name>/x` → `~/x`），长文本截断到固定长度。
+- `stratum=rework` 是规则判定的疑似返工轮（全量保留）；`stratum=random` 是随机抽的非返工轮，用来估漏检。
+
+## 2. 需要人工填的列
+
+| 列 | 取值 | 说明 |
+|---|---|---|
+| `label_rework` | `yes` / `no` | 这一轮是不是返工（用户对上一轮结果不满意，重述/纠正/换说法要求重做，或上一轮出错后重新发起） |
+| `label_attribution` | `unclear_prompt` / `model_misread` / `tool_failure` / `scope_change` / `none` | 返工的**主要原因**；`label_rework=no` 时留空或填 `none` |
+| `label_note` | 自由文本 | 拿不准时的理由，便于复核 |
+
+参考列（不要改）：`rule_rework`、`rule_attribution`、`rule_confidence`、`rule_signals`，以及上下文
+`prev_user_prompt`（上一轮用户指令）、`user_prompt`（本轮指令）、`assistant_excerpt`、`prev_tools`/`tools`、`prev_outcome`。
+
+标注时**不要偷看** `rule_*` 列——先按自己的判断填，避免锚定偏差。
+
+## 3. 四类怎么分
+
+按下面顺序判断，命中即停：
+
+1. **`tool_failure`**：上一轮以报错结束，或上一轮工具调用有失败（尤其是半数以上失败），本轮重新发起本质是在绕过环境/工具问题。
+2. **`scope_change`**：用户没有被上一轮结果激怒/否定，而是主动追加或改变需求（「再加一个…」「换成…」）——这是正常迭代，不算质量问题。
+3. **`model_misread`**：上一轮指令已经写清了目标、约束、验收条件或给了路径/代码，模型仍然做偏、漏做或违反约束。
+4. **`unclear_prompt`**：上一轮指令太短/缺约束/缺验收条件/没说不要动什么，导致模型只能猜，用户本轮补充或纠正。
+5. **`none`**：确认是返工但证据不足以归入以上四类。
+
+边界提示：
+- 只看「本轮 + 上一轮」这两轮，不要结合整个会话的后续走向倒推。
+- 模型主动追问、用户只回「对」「是」不算返工。
+- 用户发火/寒暄/「继续」不算返工。
+- 拿不准 → 先填最像的一类，并在 `label_note` 写明另一种可能。
+
+## 4. 评估
+
+```bash
+python3 scripts/eval-labels.py prompt-lens-labels.csv
+python3 scripts/eval-labels.py prompt-lens-labels.csv --json
+```
+
+输出包含：
+- 返工检出：TP/FP/FN/TN、Precision / Recall / F1（random 层决定召回，rework 层决定精度）；
+- 归因一致度：覆盖率、规则给出归因时的准确率、整体准确率、四类混淆矩阵、各类 P/R/F1。
+
+未标注完也可以运行，只统计已标注行并显示进度。样本 < 50 行时数字只作方向参考。
+
+## 5. 维护约定
+
+- 标注集保存到仓库外或 `datasets/`（不入库原始会话文本，避免泄露；如需入库只放脱敏后的 `id` + 标签）。
+- 每次改归因规则后，重跑评估并在 PR 描述里贴前后对比。
+- README 里引用的数字必须标明：标注规模、抽样命令、评估日期。

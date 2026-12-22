@@ -307,6 +307,11 @@ impl Report {
         serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".to_string())
     }
 
+    /// 自包含 HTML 报告（单文件、无外链、内容已转义）。
+    pub fn to_html(&self) -> String {
+        crate::html::render(self)
+    }
+
     pub fn to_markdown(&self) -> String {
         let s = &self.summary;
         let mut md = String::new();

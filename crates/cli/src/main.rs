@@ -37,6 +37,8 @@ enum Cmd {
     Uninstall(UninstallArgs),
     /// 从扫描指标与评审缓存提炼可粘贴的协作规则（不调用模型）
     Rules(RulesArgs),
+    /// 分层抽样疑似返工/随机轮次，导出人工标注 CSV（路径已脱敏）
+    Sample(SampleArgs),
     /// 体检：检测各 CLI 的数据源是否可用
     Doctors,
 }
@@ -102,9 +104,46 @@ struct ScanArgs {
     /// 写出 markdown 报告
     #[arg(long)]
     out: Option<String>,
+    /// 写出自包含 HTML 报告（单文件、可分享，内容已脱敏）
+    #[arg(long)]
+    html: Option<String>,
     /// 把 Report JSON 打到 stdout
     #[arg(long)]
     json: bool,
+    /// 单会话最多读取行数
+    #[arg(long, default_value_t = 50000)]
+    max_lines: usize,
+    /// 最多分析多少个会话
+    #[arg(long)]
+    limit: Option<usize>,
+    /// 关闭路径脱敏
+    #[arg(long)]
+    no_redact: bool,
+}
+
+#[derive(Args, Clone)]
+struct SampleArgs {
+    /// 数据来源，逗号分隔：dsh,opencode,claude-code,codex,gemini-cli,cursor,generic
+    #[arg(long, value_delimiter = ',', default_value = "dsh,opencode,claude-code,codex,gemini-cli,cursor,generic")]
+    source: Vec<String>,
+    /// 只看最近一段：30d / 12h / all
+    #[arg(long, default_value = "all")]
+    since: String,
+    /// 项目名子串过滤
+    #[arg(long)]
+    project: Option<String>,
+    /// generic 来源：显式指定 jsonl 文件或目录，可多次
+    #[arg(long)]
+    path: Vec<String>,
+    /// 写出标注 CSV
+    #[arg(long, default_value = "prompt-lens-labels.csv")]
+    out: String,
+    /// 抽取总轮数（全部疑似返工 + 随机非返工补足）
+    #[arg(long, default_value_t = 150)]
+    n: usize,
+    /// 随机种子（同一 seed 抽样稳定，便于复查）
+    #[arg(long, default_value_t = 42)]
+    seed: u64,
     /// 单会话最多读取行数
     #[arg(long, default_value_t = 50000)]
     max_lines: usize,
@@ -178,6 +217,7 @@ fn main() -> Result<()> {
         Cmd::Init(args) => cmd_init(args),
         Cmd::Uninstall(args) => cmd_uninstall(args),
         Cmd::Rules(args) => cmd_rules(args),
+        Cmd::Sample(args) => cmd_sample(args),
         Cmd::Doctors => cmd_doctors(),
     }
 }
@@ -325,6 +365,15 @@ fn write_report(rep: &report::Report, out: &Option<String>) -> Result<Option<Str
     Ok(Some(path))
 }
 
+fn write_html_report(rep: &report::Report, html: &Option<String>) -> Result<Option<String>> {
+    let path = match html {
+        Some(p) => p.clone(),
+        None => return Ok(None),
+    };
+    std::fs::write(&path, rep.to_html()).with_context(|| format!("写入 {path} 失败"))?;
+    Ok(Some(path))
+}
+
 fn cmd_scan(args: ScanArgs) -> Result<()> {
     let sr = run_scan(&args)?;
     let rep = report::build(&sr.sessions, &sr.metrics, Vec::new(), sr.errors.clone(), sr.notes.clone());
@@ -335,7 +384,40 @@ fn cmd_scan(args: ScanArgs) -> Result<()> {
         if let Some(p) = write_report(&rep, &args.out)? {
             println!("报告已写入 {p}");
         }
+        if let Some(p) = write_html_report(&rep, &args.html)? {
+            println!("HTML 报告已写入 {p}");
+        }
     }
+    Ok(())
+}
+
+fn cmd_sample(args: SampleArgs) -> Result<()> {
+    let scan = ScanArgs {
+        source: args.source.clone(),
+        since: args.since.clone(),
+        project: args.project.clone(),
+        path: args.path.clone(),
+        out: None,
+        html: None,
+        json: false,
+        max_lines: args.max_lines,
+        limit: args.limit,
+        no_redact: args.no_redact,
+    };
+    let sr = run_scan(&scan)?;
+    let rows = prompt_lens_core::sample::build_rows(&sr.sessions, &sr.metrics, args.n, args.seed);
+    let csv = prompt_lens_core::sample::to_csv(&rows);
+    std::fs::write(&args.out, csv).with_context(|| format!("写入 {} 失败", args.out))?;
+    let rework = rows.iter().filter(|r| r.stratum == "rework").count();
+    println!(
+        "标注集已写入 {}：{} 轮（疑似返工 {} + 随机 {}，seed={}）",
+        args.out,
+        rows.len(),
+        rework,
+        rows.len() - rework,
+        args.seed
+    );
+    println!("下一步：给 label_rework（yes/no）和 label_attribution（unclear_prompt/model_misread/tool_failure/scope_change）填上人工判断，然后运行 scripts/eval-labels.py。");
     Ok(())
 }
 
@@ -449,6 +531,9 @@ fn cmd_review(args: ReviewArgs) -> Result<()> {
         let out = args.scan.out.clone().or_else(|| Some("prompt-lens-report.md".to_string()));
         if let Some(p) = write_report(&rep, &out)? {
             println!("报告已写入 {p}");
+        }
+        if let Some(p) = write_html_report(&rep, &args.scan.html)? {
+            println!("HTML 报告已写入 {p}");
         }
     }
     if let Some(path) = &args.export_rules {
@@ -572,6 +657,22 @@ mod tests {
         match cli.cmd {
             Cmd::Review(args) => assert_eq!(args.reviewer, "dsh"),
             _ => panic!("应解析为 review"),
+        }
+
+        let cli = Cli::try_parse_from(["prompt-lens", "sample", "--n", "40", "--seed", "7", "--out", "/tmp/l.csv"]).unwrap();
+        match cli.cmd {
+            Cmd::Sample(args) => {
+                assert_eq!(args.n, 40);
+                assert_eq!(args.seed, 7);
+                assert_eq!(args.out, "/tmp/l.csv");
+            }
+            _ => panic!("应解析为 sample"),
+        }
+
+        let cli = Cli::try_parse_from(["prompt-lens", "scan", "--html", "/tmp/r.html"]).unwrap();
+        match cli.cmd {
+            Cmd::Scan(args) => assert_eq!(args.html.as_deref(), Some("/tmp/r.html")),
+            _ => panic!("应解析为 scan"),
         }
     }
 }

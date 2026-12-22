@@ -1,9 +1,11 @@
 pub mod adapter;
 pub mod attribution;
+pub mod html;
 pub mod metrics;
 pub mod redact;
 pub mod report;
-pub mod rules;
 pub mod review;
+pub mod rules;
+pub mod sample;
 pub mod schema;
 pub mod text;

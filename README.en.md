@@ -81,6 +81,7 @@ prompt-lens doctors          # Detect data sources and headless reviewers (claud
 ```bash
 prompt-lens scan                            # Terminal summary
 prompt-lens scan --out report.md            # Full markdown report
+prompt-lens scan --html report.html         # Self-contained HTML report (shareable, redacted)
 prompt-lens scan --since 30d --project app  # Last 30 days / filter by project
 prompt-lens scan --json                     # Report JSON for plugins or frontends
 prompt-lens scan --source generic --path ./some.jsonl   # Fallback for arbitrary jsonl
@@ -121,6 +122,15 @@ prompt-lens uninstall --source claude-code        # Remove only prompt-lens hook
 ```
 
 `init` / `uninstall` back up existing config, print a unified diff, preserve other hooks (such as entries written by Orca), deduplicate by command, and are idempotent.
+
+### 6. Labeling set and evaluation
+
+```bash
+prompt-lens sample --since 30d --n 150 --out prompt-lens-labels.csv   # all suspected rework + random non-rework
+python3 scripts/eval-labels.py prompt-lens-labels.csv                 # run after filling label_* columns
+```
+
+The CSV includes redacted prompts/assistant excerpts/tool summaries plus the rule verdict. Fill `label_rework` (yes/no) and `label_attribution` (one of the four classes); the evaluator reports rework detection P/R/F1, attribution coverage, accuracy, and a confusion matrix. Protocol: [`docs/labeling.md`](docs/labeling.md) (Chinese).
 
 ## Using with Claude Code / Codex
 
@@ -171,6 +181,7 @@ Troubleshooting: if `suggest` prints nothing, check whether `<root>/inbox/` has 
 | `hook <claude\|codex> <Event>` | Entry point for hooks: reads an event from stdin and silently writes the inbox |
 | `init` / `uninstall` | Install or remove hooks config (backup + diff + never overwrite existing entries) |
 | `doctors` | Detect data sources and headless reviewers |
+| `sample` | Stratified sampling of suspected-rework / random turns into a labeling CSV |
 
 Shared options (`scan` / `review` / `rules`):
 
@@ -180,6 +191,7 @@ Shared options (`scan` / `review` / `rules`):
 --project <substr>     Project name filter
 --path <file-or-dir>   Explicit path for the generic source; repeatable
 --out <file>           Write a markdown report
+--html <file>          Write a self-contained HTML report
 --json                 Print JSON to stdout
 --max-lines <N>        Per-session line limit (default 50000)
 --limit <N>            Maximum number of sessions to analyze
@@ -190,6 +202,7 @@ Extra options:
 
 - `review`: `--sample <N>` (default 8), `--reviewer auto|mock|claude|codex|dsh`, `--yes`, `--timeout <seconds>` (default 60), `--no-cache`, `--export-rules <file>`.
 - `rules`: `--format agents|claude|dsh` (all three groups by default).
+- `sample`: `--out <csv>` (default `prompt-lens-labels.csv`), `--n <N>` (default 150), `--seed <N>` (default 42).
 - `suggest`: `--watch` (250 ms polling), `--json`, `--review`.
 - `init` / `uninstall`: `--source claude-code|codex`, `--config <path>`; `init` also accepts `--dry-run`.
 
@@ -273,7 +286,7 @@ See [`plugins/opencode/README.md`](plugins/opencode/README.md) (plugin loading, 
 ## Project layout
 
 ```text
-crates/core       schema / adapter trait / metrics / attribution / review / report / rules
+crates/core       schema / adapter trait / metrics / attribution / review / report / html / rules / sample
 crates/adapters   dsh / opencode / claude-code / codex / gemini-cli / cursor / generic
 crates/cli        prompt-lens binary (scan / review / rules / suggest / hook / init / uninstall / doctors)
 plugins/dsh       DSH plugin: host slash commands + browser-side rich cards

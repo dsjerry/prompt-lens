@@ -81,6 +81,7 @@ prompt-lens doctors          # 检测各数据源与无头评审器（claude / c
 ```bash
 prompt-lens scan                            # 终端摘要
 prompt-lens scan --out report.md            # 完整 markdown 报告
+prompt-lens scan --html report.html         # 自包含 HTML 报告（可分享，已脱敏）
 prompt-lens scan --since 30d --project app  # 只看最近 30 天 / 指定项目
 prompt-lens scan --json                     # Report JSON（供插件或前端消费）
 prompt-lens scan --source generic --path ./some.jsonl   # 任意 jsonl 兜底
@@ -121,6 +122,15 @@ prompt-lens uninstall --source claude-code        # 只移除 prompt-lens hook �
 ```
 
 `init` / `uninstall` 会先备份原配置、打印 unified diff、保留已有 hooks（例如 Orca 写入的条目），按 command 去重且幂等。
+
+### 6. 标注集与评估
+
+```bash
+prompt-lens sample --since 30d --n 150 --out prompt-lens-labels.csv   # 全量疑似返工 + 随机非返工补足
+python3 scripts/eval-labels.py prompt-lens-labels.csv                 # 填完 label_* 后跑评估
+```
+
+导出的 CSV 包含脱敏后的用户指令/模型摘录/工具摘要与规则判定，人工填 `label_rework`（yes/no）与 `label_attribution`（四类之一），评估脚本输出返工检出 P/R/F1、归因覆盖率、准确率与混淆矩阵。标注口径见 [`docs/labeling.md`](docs/labeling.md)。
 
 ## 在 Claude Code / Codex 中使用
 
@@ -171,6 +181,7 @@ prompt-lens suggest --json
 | `hook <claude\|codex> <Event>` | 供 hooks 配置调用：从 stdin 读事件，安静写入 inbox |
 | `init` / `uninstall` | 安装或卸载 hooks 配置（备份 + diff + 不覆盖已有条目） |
 | `doctors` | 检测各数据源与无头评审器是否可用 |
+| `sample` | 分层抽样疑似返工/随机轮次，导出人工标注 CSV |
 
 共用参数（`scan` / `review` / `rules`）：
 
@@ -180,6 +191,7 @@ prompt-lens suggest --json
 --project <子串>       项目名过滤
 --path <文件或目录>    generic 来源显式路径，可多次
 --out <file>           写出 markdown 报告
+--html <file>          写出自包含 HTML 报告
 --json                 stdout 输出 JSON
 --max-lines <N>        单会话读取上限（默认 50000）
 --limit <N>            最多分析多少个会话
@@ -190,6 +202,7 @@ prompt-lens suggest --json
 
 - `review`：`--sample <N>`（默认 8）、`--reviewer auto|mock|claude|codex|dsh`、`--yes`、`--timeout <秒>`（默认 60）、`--no-cache`、`--export-rules <file>`。
 - `rules`：`--format agents|claude|dsh`（默认同时输出三类片段）。
+- `sample`：`--out <csv>`（默认 `prompt-lens-labels.csv`）、`--n <N>`（默认 150）、`--seed <N>`（默认 42）。
 - `suggest`：`--watch`（250ms 轮询）、`--json`、`--review`。
 - `init` / `uninstall`：`--source claude-code|codex`、`--config <path>`；`init` 另有 `--dry-run`。
 
@@ -273,7 +286,7 @@ Windows 插件目录通常为 `%USERPROFILE%\.config\opencode\plugins\`（以 Op
 ## 项目结构
 
 ```text
-crates/core       schema / adapter trait / metrics / attribution / review / report / rules
+crates/core       schema / adapter trait / metrics / attribution / review / report / html / rules / sample
 crates/adapters   dsh / opencode / claude-code / codex / gemini-cli / cursor / generic
 crates/cli        prompt-lens 二进制（scan / review / rules / suggest / hook / init / uninstall / doctors）
 plugins/dsh       DSH 插件：Host 斜杠命令 + 浏览器端富文本卡片
