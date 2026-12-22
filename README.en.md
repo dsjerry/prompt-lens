@@ -113,6 +113,44 @@ prompt-lens uninstall --source claude-code        # Remove only prompt-lens hook
 
 `init` / `uninstall` back up existing config, print a unified diff, preserve other hooks (such as entries written by Orca), deduplicate by command, and are idempotent.
 
+## Using with Claude Code / Codex
+
+No plugin is needed, only `prompt-lens` on `PATH` (the host runs the hook command directly, so it must be able to find it).
+
+### Static scanning (zero config)
+
+```bash
+prompt-lens scan --source claude-code
+prompt-lens scan --source codex
+prompt-lens scan --source claude-code,codex --since 30d --out report.md
+prompt-lens review --source claude-code,codex --sample 8 --reviewer auto --yes
+prompt-lens rules --source claude-code,codex --format claude --out CLAUDE.md
+```
+
+Default paths: Claude Code uses `~/.claude/projects/**/*.jsonl`; Codex CLI uses `~/.codex/sessions/**/rollout-*.jsonl`.
+
+### Realtime hooks (optional)
+
+```bash
+prompt-lens init --source claude-code --dry-run   # Preview the diff, write nothing
+prompt-lens init --source claude-code             # Write ~/.claude/settings.json (backup first)
+prompt-lens init --source codex                   # Write ~/.codex/hooks.json (backup first)
+```
+
+- **Claude Code**: installs `Stop` / `SessionEnd` hooks; use `claude` or `claude -p` normally. **Do not use `--bare`** (it skips all hooks). At `Stop`, the transcript may land ~100 ms later; the hook waits up to 300 ms.
+- **Codex CLI**: installs `Stop` / `Interrupt` hooks. New hooks need trust: run `/hooks` interactively in Codex once; non-interactive `codex exec` needs `--dangerously-bypass-hook-trust`.
+- Hooks call `prompt-lens hook <claude|codex> <Event>` and append the latest turn to `~/.prompt-lens/inbox/<session>.jsonl`; then run `prompt-lens suggest` or `prompt-lens suggest --watch`.
+- Uninstall: `prompt-lens uninstall --source claude-code|codex` (removes only entries containing `prompt-lens hook`, keeps other hooks, also backs up + diffs).
+- Windows default config paths: `%USERPROFILE%\.claude\settings.json`, `%USERPROFILE%\.codex\hooks.json`.
+- Manual pipeline check:
+
+```bash
+printf '{"session_id":"s1","cwd":"/tmp/demo"}' | prompt-lens hook claude Stop
+prompt-lens suggest --json
+```
+
+Troubleshooting: if `suggest` prints nothing, check whether `<root>/inbox/` has files; if not, verify `prompt-lens` is on the host's `PATH`, Claude is not using `--bare`, and Codex hooks are trusted. A model/credential error from `review` is a local headless-agent environment issue and does not affect `scan`, hooks, or `suggest`; use `--reviewer mock` to validate the flow offline.
+
 ## Command reference
 
 | Command | Purpose |
@@ -168,7 +206,15 @@ The data root is `PROMPT_LENS_HOME` when set and non-empty, otherwise `$HOME/.pr
 
 ### DSH plugin (`plugins/dsh`)
 
-After registering `plugins/dsh` with your DSH desktop profile via a local link (see [`plugins/dsh/README.md`](plugins/dsh/README.md)):
+Both the release package and the repository include `plugins/dsh`. Make sure `prompt-lens` is on `PATH` (or later set `bin` to an absolute path in the profile config), then **fully quit DSH** and register it (`<pkg>` is the extracted package or repository root):
+
+```bash
+# macOS; on other systems use your own dsh executable
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop add "link:<pkg>/plugins/dsh"
+```
+
+Reopen DSH and type `/prompt-lens` to verify:
 
 | Command | Purpose |
 |---|---|
@@ -180,17 +226,25 @@ After registering `plugins/dsh` with your DSH desktop profile via a local link (
 | `/prompt-lens rules [agents\|claude\|dsh]` | Export rule snippets to `reports/rules-<format>.md` |
 | `/prompt-lens report` / `open` | Generate / open the full report |
 
-The plugin listens for the host's `session/event` `turn/end` events and writes them to the inbox; its cards support one-click copy for rules and suggestions (visuals need manual confirmation after restarting DSH).
+The plugin listens for the host's `session/event` `turn/end` events and writes them to the inbox; after each turn, run `/prompt-lens suggest` for suggestions. In the profile's `cordis.patch.yml`, override `prompt-lens-host` config keys `bin` / `since` / `timeoutMs` / `reviewer` / `sample` / `realtime`; cards support one-click copy for rules and suggestions (visuals need manual confirmation after restarting DSH). Uninstall:
+
+```bash
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop remove @local/dsh-prompt-lens
+```
+
+See [`plugins/dsh/README.md`](plugins/dsh/README.md) for full details.
 
 ### OpenCode plugin (`plugins/opencode`)
 
-A single-file bridge using only Node built-in modules. It supports both the OpenCode plugin API V2 descriptor and the V1 factory, and appends per-turn summaries to the shared inbox:
+A single-file bridge using only Node built-in modules (no `npm install` needed). It supports both the OpenCode plugin API V2 descriptor and the V1 factory, and appends per-turn summaries to the shared inbox:
 
 ```bash
 mkdir -p ~/.config/opencode/plugins
-cp plugins/opencode/index.js ~/.config/opencode/plugins/prompt-lens.js
-# Restart OpenCode, then run prompt-lens suggest after each turn
+cp <pkg>/plugins/opencode/index.js ~/.config/opencode/plugins/prompt-lens.js
 ```
+
+On Windows the plugin directory is usually `%USERPROFILE%\.config\opencode\plugins\` (use your actual OpenCode config directory). Fully quit and restart OpenCode; a `loading plugin` log line with no `failed to load plugin` means it loaded. After normal chat or `opencode run`, each turn is written to the inbox; inspect suggestions with `prompt-lens suggest` / `prompt-lens suggest --json --watch`. Static scanning via `prompt-lens scan --source opencode` does not depend on the plugin. If `suggest` prints nothing, check `~/.prompt-lens/inbox/` and the OpenCode logs.
 
 See [`plugins/opencode/README.md`](plugins/opencode/README.md) (plugin loading, inbox, `suggest`, and `scan` validated in an isolated OpenCode v2.4.5 run; the V1 compatibility shape and other versions are untested).
 

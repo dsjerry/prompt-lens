@@ -56,25 +56,27 @@ DSH 对斜杠命令结果默认用「通用命令卡片」：纯文本、不解�
 
 ## 安装
 
-先构建 CLI（插件默认找 `../../target/release/prompt-lens`，其次 `~/.cargo/bin/prompt-lens`，最后 PATH）：
+Release 包与仓库都包含 `plugins/dsh`。先确保 `prompt-lens` 可用（插件默认找 `../../target/release/prompt-lens`，其次 `~/.cargo/bin/prompt-lens`，最后 PATH；也可以稍后在 profile config 里用 `bin` 指定绝对路径）：
 
 ```bash
-cd ~/Workspace/prompt-lens && cargo build --release -j 4
+# 使用 GitHub Releases 包时解压即可；从源码构建时：
+cd <仓库目录> && cargo build --release -j 4
 ```
 
-完全退出 DSH 后注册本地 bundle（与 `dsh-doubao` 同一方式）：
+**完全退出 DSH** 后注册本地 bundle（与 `dsh-doubao` 同一方式；`<pkg>` 为解压包目录或仓库根；macOS 用应用内 dsh CLI，其他系统换成你的 `dsh` 路径）：
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop add "link:$HOME/Workspace/prompt-lens/plugins/dsh"
+  plugin --profile desktop add "link:<pkg>/plugins/dsh"
 ```
 
-重开 DSH，输入 `/prompt-lens` 验证。
+重开 DSH，输入 `/prompt-lens` 验证；`/prompt-lens suggest` 与 `/prompt-lens rules` 可验证实时 inbox 与规则导出。
 
 卸载：
 
 ```bash
-".../bin/dsh" plugin --profile desktop remove @local/dsh-prompt-lens
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop remove @local/dsh-prompt-lens
 ```
 
 ## 配置

@@ -113,6 +113,44 @@ prompt-lens uninstall --source claude-code        # 只移除 prompt-lens hook �
 
 `init` / `uninstall` 会先备份原配置、打印 unified diff、保留已有 hooks（例如 Orca 写入的条目），按 command 去重且幂等。
 
+## 在 Claude Code / Codex 中使用
+
+不需要安装插件，只需 `prompt-lens` 在 PATH 中（hook 由宿主执行，必须能直接找到命令）。
+
+### 直接静态扫描（零配置）
+
+```bash
+prompt-lens scan --source claude-code
+prompt-lens scan --source codex
+prompt-lens scan --source claude-code,codex --since 30d --out report.md
+prompt-lens review --source claude-code,codex --sample 8 --reviewer auto --yes
+prompt-lens rules --source claude-code,codex --format claude --out CLAUDE.md
+```
+
+默认路径：Claude Code 为 `~/.claude/projects/**/*.jsonl`，Codex CLI 为 `~/.codex/sessions/**/rollout-*.jsonl`。
+
+### 实时 hooks（可选）
+
+```bash
+prompt-lens init --source claude-code --dry-run   # 先预览 diff，不写入
+prompt-lens init --source claude-code             # 写入 ~/.claude/settings.json（先备份）
+prompt-lens init --source codex                   # 写入 ~/.codex/hooks.json（先备份）
+```
+
+- **Claude Code**：写入 `Stop` / `SessionEnd` hook；正常用 `claude` 或 `claude -p`。**不要加 `--bare`**（它会跳过所有 hooks）。`Stop` 时 transcript 可能晚约百毫秒落盘，hook 最多等待 300ms。
+- **Codex CLI**：写入 `Stop` / `Interrupt` hook。新 hooks 需要信任：交互式在 Codex 里执行 `/hooks` 信任一次；非交互 `codex exec` 需要加 `--dangerously-bypass-hook-trust`。
+- hooks 调用 `prompt-lens hook <claude|codex> <Event>`，把最后一轮追加到 `~/.prompt-lens/inbox/<session>.jsonl`；之后运行 `prompt-lens suggest` 或 `prompt-lens suggest --watch`。
+- 卸载：`prompt-lens uninstall --source claude-code|codex`（只移除含 `prompt-lens hook` 的条目，保留其他 hooks，同样备份 + diff）。
+- Windows 默认配置路径：`%USERPROFILE%\.claude\settings.json`、`%USERPROFILE%\.codex\hooks.json`。
+- 手动验证链路：
+
+```bash
+printf '{"session_id":"s1","cwd":"/tmp/demo"}' | prompt-lens hook claude Stop
+prompt-lens suggest --json
+```
+
+排查：`suggest` 没输出先看 `<root>/inbox/` 是否生成文件；没有则确认 `prompt-lens` 在宿主 PATH 中、Claude 未使用 `--bare`、Codex hooks 已信任。`review` 报模型/凭据错误属于本机无头 agent 环境问题，不影响 `scan`、hooks 与 `suggest`，可用 `--reviewer mock` 离线验证流程。
+
 ## 命令速查
 
 | 命令 | 作用 |
@@ -168,7 +206,15 @@ prompt-lens uninstall --source claude-code        # 只移除 prompt-lens hook �
 
 ### DSH 插件（`plugins/dsh`）
 
-把 `plugins/dsh` 以本地 link 注册到 DSH desktop profile 后（安装说明见 [`plugins/dsh/README.md`](plugins/dsh/README.md)）：
+Release 包与仓库都包含 `plugins/dsh`。先确保 `prompt-lens` 在 PATH 中（或稍后在 profile config 里配 `bin` 绝对路径），**完全退出 DSH** 后注册（`<pkg>` 为解压包目录或仓库根）：
+
+```bash
+# macOS；其他系统把命令换成你的 dsh 可执行文件
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop add "link:<pkg>/plugins/dsh"
+```
+
+重开 DSH 后输入 `/prompt-lens` 验证：
 
 | 命令 | 作用 |
 |---|---|
@@ -180,17 +226,25 @@ prompt-lens uninstall --source claude-code        # 只移除 prompt-lens hook �
 | `/prompt-lens rules [agents\|claude\|dsh]` | 导出规则片段并写入 `reports/rules-<format>.md` |
 | `/prompt-lens report` / `open` | 生成 / 打开完整报告 |
 
-插件监听宿主 `session/event` 的 `turn/end` 并写入 inbox；卡片支持一键复制规则与建议（需重启 DSH 后人工确认视觉效果）。
+插件监听宿主 `session/event` 的 `turn/end` 并写入 inbox；每轮结束可用 `/prompt-lens suggest` 看建议。profile 的 `cordis.patch.yml` 可覆盖 `prompt-lens-host` 的 `bin` / `since` / `timeoutMs` / `reviewer` / `sample` / `realtime`；卡片支持一键复制规则与建议（需重启 DSH 后人工确认视觉效果）。卸载：
+
+```bash
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop remove @local/dsh-prompt-lens
+```
+
+完整说明见 [`plugins/dsh/README.md`](plugins/dsh/README.md)。
 
 ### OpenCode 插件（`plugins/opencode`）
 
-纯 Node 内置模块单文件桥接，兼容 OpenCode 插件 API V2 描述符与 V1 工厂，把每轮摘要追加到共享 inbox：
+纯 Node 内置模块单文件桥接，兼容 OpenCode 插件 API V2 描述符与 V1 工厂，把每轮摘要追加到共享 inbox（无需 `npm install`）：
 
 ```bash
 mkdir -p ~/.config/opencode/plugins
-cp plugins/opencode/index.js ~/.config/opencode/plugins/prompt-lens.js
-# 重启 OpenCode 后，每轮结束用 prompt-lens suggest 读取最新事件
+cp <pkg>/plugins/opencode/index.js ~/.config/opencode/plugins/prompt-lens.js
 ```
+
+Windows 插件目录通常为 `%USERPROFILE%\.config\opencode\plugins\`（以 OpenCode 实际配置目录为准）。完全退出并重启 OpenCode，日志出现 `loading plugin` 且无 `failed to load plugin` 即加载成功；正常聊天或 `opencode run` 后每轮写入 inbox，再用 `prompt-lens suggest` / `prompt-lens suggest --json --watch` 查看建议。静态扫描 `prompt-lens scan --source opencode` 不依赖插件。若 `suggest` 无输出，检查 `~/.prompt-lens/inbox/` 与 OpenCode 日志。
 
 详见 [`plugins/opencode/README.md`](plugins/opencode/README.md)（已在 OpenCode v2.4.5 隔离环境实测插件加载、inbox、`suggest` 与 `scan`；V1 兼容形态与其他版本未实测）。
 
