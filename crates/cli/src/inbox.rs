@@ -56,7 +56,7 @@ pub fn resolve_root(env_value: Option<&str>, home: Option<&str>) -> PathBuf {
 
 pub fn data_root() -> PathBuf {
     let env = std::env::var("PROMPT_LENS_HOME").ok();
-    let home = std::env::var("HOME").ok();
+    let home = prompt_lens_core::text::home_dir().map(|p| p.to_string_lossy().into_owned());
     resolve_root(env.as_deref(), home.as_deref())
 }
 

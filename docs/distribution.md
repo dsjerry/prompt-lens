@@ -1,8 +1,24 @@
 # 分发与安装方案
 
-> 状态（2026-12-21）：**尚未发布任何 npm 包或 Homebrew tap，也未在发布环境验证过**。下面区分「当前仓库可直接验证的方式」与「待发布/待验证的方案」，不要把未验证渠道当成已可用。
+> 状态（2026-12-21）：**GitHub Releases 预编译包由 `.github/workflows/release.yml` 在 `v*` tag 时构建**（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64）；**尚未发布任何 npm 包或 Homebrew tap**。下面区分「当前可直接使用的方式」与「待发布/待验证的方案」，不要把未验证渠道当成已可用。
 
-## 1. 当前可用：从源码安装 CLI
+## 1. 当前可用：GitHub Releases 预编译包
+
+打 `v*` tag 时 `.github/workflows/release.yml` 在原生 runner 上构建并发布：
+
+| 平台 | 资产名（`<tag>` 例如 `v0.1.0`） | 二进制 |
+|---|---|---|
+| Linux x86_64 | `prompt-lens-<tag>-linux-x86_64.tar.gz` | `prompt-lens` |
+| Linux aarch64 | `prompt-lens-<tag>-linux-aarch64.tar.gz` | `prompt-lens` |
+| macOS arm64 | `prompt-lens-<tag>-macos-arm64.tar.gz` | `prompt-lens` |
+| macOS x86_64 | `prompt-lens-<tag>-macos-x86_64.tar.gz` | `prompt-lens` |
+| Windows x86_64 | `prompt-lens-<tag>-windows-x86_64.zip` | `prompt-lens.exe` |
+
+每个压缩包附带同名 `.sha256` 校验文件，内容包含：二进制、`README.md` / `README.en.md`、`docs/`、`examples/`、完整 `plugins/`（DSH 与 OpenCode 插件，含测试）。解压后把二进制放进 PATH（Windows 可直接运行 `prompt-lens.exe`），用法见仓库根 `README.md`。
+
+说明：Windows 包仅包含 CLI 与 JS 插件；`scripts/bench.sh` 为 bash 脚本，不在 Windows 包内使用；`hook`/`init` 的默认配置路径在 Windows 使用 `%USERPROFILE%\.claude\settings.json` / `%USERPROFILE%\.codex\hooks.json`。
+
+## 1.1 从源码安装 CLI
 
 在仓库根目录构建或安装：
 
@@ -40,7 +56,7 @@ prompt-lens scan --source dsh,opencode,claude-code --since 30d
    brew install prompt-lens
    ```
 
-限制：需要额外维护 tap 仓库与 release tag；源码构建首次耗时较长；bottle 需要处理 macOS Gatekeeper/quarantine 与 glibc 版本；Windows 不在当前支持范围。
+限制：需要额外维护 tap 仓库与 release tag；源码构建首次耗时较长；bottle 需要处理 macOS Gatekeeper/quarantine 与 glibc 版本；Windows 使用 GitHub Releases 压缩包，不走 Homebrew。
 
 ## 3. npm `optionalDependencies` 携带各平台二进制（方案，未发布）
 
@@ -57,7 +73,7 @@ prompt-lens scan --source dsh,opencode,claude-code --since 30d
 
 - 需要 npm 发布权限、CI 多平台打包与校验和；当前没有发布流水线。
 - npm 的 `optionalDependencies` 在 `--no-optional`、pnpm/yarn 某些配置或离线环境下可能不安装平台包，仍需 PATH 回退。
-- musl/Alpine、Windows 暂无构建；二进制体积（Rust 静态 bundled SQLite/zstd）会明显增加包体积。
+- musl/Alpine 暂无构建（GitHub Releases 提供 glibc 版 Linux x86_64/aarch64 与 Windows x64、macOS arm64/x64）；二进制体积（Rust 静态 bundled SQLite/zstd）会明显增加包体积。
 - 平台包版本必须与主包严格同步，避免 shim 找不到二进制。
 - OpenCode 插件目前是纯 JS 单文件，可以直接随 npm 包或复制文件分发；DSH 插件同理，不需要二进制子包，只需 CLI 可用。
 
@@ -102,6 +118,6 @@ OpenCode 桥接插件不需要二进制即可写 inbox；`prompt-lens suggest` �
 
 - Homebrew tap / Formula / bottle：未创建、未发布、未实测。
 - npm `@prompt-lens/*` 主包与平台子包：未发布、未实测。
-- `dsh plugin add <git 地址>`：未在推送后的远程仓库上实测；本地 `link:` 已验证。
-- OpenCode 插件在真实 OpenCode 运行时中的加载与事件字段：仅用 fake ctx/事件跑过单测（见 `plugins/opencode/README.md`）。
-- CI workflow（`.github/workflows/ci.yml`）：仓库推到 GitHub 后才真正运行；本地按同样命令验证。
+- `dsh plugin add <git 地址>`：本地 `link:` 已验证；远程 git 安装写法尚未实测。
+- GitHub Releases 各平台压缩包的运行验证：由 `.github/workflows/release.yml` 构建并上传校验文件；本地与真实环境测试覆盖了 macOS 构建与功能，Windows/Linux 二进制只做构建与打包，未在每个平台逐一做完整运行时回归。
+- CI workflow（`.github/workflows/ci.yml`）：已在 GitHub Actions 上运行；本地按同样命令验证。

@@ -41,7 +41,17 @@ Core design:
 
 ## Quick start
 
-Requires Rust 1.80+. `rusqlite` and `zstd` are bundled, so no system libraries are needed.
+### Install
+
+Download the prebuilt package for your platform from [GitHub Releases](https://github.com/dsjerry/prompt-lens/releases) (with matching `.sha256` files):
+
+| Platform | Asset |
+|---|---|
+| macOS arm64 / x86_64 | `prompt-lens-<tag>-macos-arm64.tar.gz` / `...-macos-x86_64.tar.gz` |
+| Linux x86_64 / aarch64 | `prompt-lens-<tag>-linux-x86_64.tar.gz` / `...-linux-aarch64.tar.gz` |
+| Windows x86_64 | `prompt-lens-<tag>-windows-x86_64.zip` |
+
+Packages contain the binary, both plugins (`plugins/dsh`, `plugins/opencode`), docs, and examples. You can also build from source (Rust 1.80+; `rusqlite` and `zstd` are bundled, so no system libraries are needed):
 
 ```bash
 cargo build --release --locked
@@ -201,7 +211,7 @@ docs/             Format notes, distribution plan, benchmarks, and design plan
 ## Documentation
 
 - [`docs/formats.md`](docs/formats.md): session format notes and limitations (Chinese)
-- [`docs/distribution.md`](docs/distribution.md): distribution options and unverified channels (cargo / Homebrew / npm / dsh plugin)
+- [`docs/distribution.md`](docs/distribution.md): distribution options and unverified channels (GitHub Releases / cargo / Homebrew / npm / dsh plugin)
 - [`docs/benchmarks.md`](docs/benchmarks.md): benchmark usage and latest local results
 - [`docs/plan/00-概览.md`](docs/plan/00-概览.md): design and implementation plan entry point; progress in [`docs/plan/05-实施计划.md`](docs/plan/05-实施计划.md)
 - [`plugins/dsh/README.md`](plugins/dsh/README.md), [`plugins/opencode/README.md`](plugins/opencode/README.md)
@@ -236,4 +246,4 @@ CI runs the tests and release build above on `ubuntu-latest` and `macos-latest` 
 - Gemini CLI and Cursor use best-effort static parsing: no official Gemini CLI session data was available locally and Cursor is not installed, so fields and storage layout are not verified against real data; unrecognized input produces warnings/empty sessions without panicking.
 - Headless review depends on local agents and credentials: `dsh headless` needs a working provider/credential in the DSH profile (otherwise it reports `MISSING_CREDENTIAL`); local `claude -p` / `codex exec` are currently affected by gateway model recognition and account/network issues. Use `--reviewer mock` to validate the flow offline. CI tests do not call a real LLM.
 - `rules` only extracts rules from metrics and cached reviews; it does not call a model.
-- Homebrew taps, npm packages, and plugin marketplace channels are not published yet; see [`docs/distribution.md`](docs/distribution.md).
+- Homebrew taps, npm packages, and plugin marketplace channels are not published yet; prebuilt binaries are distributed via GitHub Releases (macOS arm64/x64, Linux x86_64/aarch64, Windows x86_64). The Windows package includes the CLI and JS plugins only (`scripts/bench.sh` is Unix-only); see [`docs/distribution.md`](docs/distribution.md).

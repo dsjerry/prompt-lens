@@ -27,7 +27,7 @@ fn db_path_from(xdg_data_home: Option<&str>, home: Option<&str>) -> Result<PathB
 
 fn db_path() -> Result<PathBuf, String> {
     let xdg = std::env::var("XDG_DATA_HOME").ok();
-    let home = std::env::var("HOME").ok();
+    let home = text::home_dir().map(|p| p.to_string_lossy().into_owned());
     db_path_from(xdg.as_deref(), home.as_deref())
 }
 

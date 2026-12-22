@@ -468,8 +468,9 @@ fn resolve_config_path(source: hooks::HookSource, config: Option<std::path::Path
     match config {
         Some(p) => Ok(p),
         None => {
-            let home = std::env::var("HOME").context("HOME 未设置，无法定位默认配置路径")?;
-            Ok(source.default_config_path(std::path::Path::new(&home)))
+            let home = prompt_lens_core::text::home_dir()
+                .context("HOME / USERPROFILE 未设置，无法定位默认配置路径")?;
+            Ok(source.default_config_path(&home))
         }
     }
 }

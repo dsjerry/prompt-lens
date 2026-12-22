@@ -146,8 +146,26 @@ pub fn one_line(s: &str) -> String {
 }
 
 /// 绝对路径脱敏：/Users/<name>/x → ~/x，/home/<name>/x → ~/x
+/// 用户主目录：优先 HOME（Unix / 测试覆盖），其次 USERPROFILE（Windows），再 HOMEDRIVE+HOMEPATH。
+pub fn home_dir() -> Option<std::path::PathBuf> {
+    for key in ["HOME", "USERPROFILE"] {
+        if let Ok(v) = std::env::var(key) {
+            if !v.trim().is_empty() {
+                return Some(std::path::PathBuf::from(v));
+            }
+        }
+    }
+    if let (Ok(drive), Ok(path)) = (std::env::var("HOMEDRIVE"), std::env::var("HOMEPATH")) {
+        let full = format!("{drive}{path}");
+        if !full.trim().is_empty() {
+            return Some(std::path::PathBuf::from(full));
+        }
+    }
+    None
+}
+
 pub fn redact_paths(s: &str) -> String {
-    let mut out = s.to_string();
+    let mut out = redact_windows_paths(s);
     for prefix in ["/Users/", "/home/"] {
         let mut result = String::new();
         let mut rest = out.as_str();
@@ -167,6 +185,36 @@ pub fn redact_paths(s: &str) -> String {
         }
         result.push_str(rest);
         out = result;
+    }
+    out
+}
+
+/// Windows：`C:\Users\name\x` / `C:/Users/name/x` → `~\x` / `~/x`。
+fn redact_windows_paths(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i].is_ascii_alphabetic()
+            && i + 2 < b.len()
+            && b[i + 1] == b':'
+            && (b[i + 2] == b'\\' || b[i + 2] == b'/')
+        {
+            let sep = b[i + 2];
+            let marker = if sep == b'\\' { "\\Users\\" } else { "/Users/" };
+            let rest = &s[i + 2..];
+            if let Some(after) = rest.strip_prefix(marker) {
+                out.push('~');
+                match after.find(sep as char) {
+                    Some(pos) => i = i + 2 + marker.len() + pos,
+                    None => i = b.len(),
+                }
+                continue;
+            }
+        }
+        let ch = s[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
     }
     out
 }
@@ -305,6 +353,13 @@ mod tests {
     fn iso() {
         assert_eq!(iso_to_ms("2024-01-01T00:00:00Z"), Some(1704067200000));
         assert_eq!(iso_to_ms("2026-12-21T10:00:00.123Z"), iso_to_ms("2026-12-21T18:00:00.123+08:00"));
+    }
+
+    #[test]
+    fn windows_paths_redacted() {
+        assert_eq!(redact_paths(r"C:\Users\Alice\work\proj"), r"~\work\proj");
+        assert_eq!(redact_paths("D:/Users/bob/x"), "~/x");
+        assert_eq!(redact_paths(r"see C:\Users\Alice\a.rs and /Users/carol/b"), r"see ~\a.rs and ~/b");
     }
 
     #[test]

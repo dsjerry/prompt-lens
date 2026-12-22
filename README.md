@@ -41,7 +41,17 @@
 
 ## 快速开始
 
-需要 Rust 1.80+；`rusqlite` 与 `zstd` 均为 bundled，无需系统库。
+### 安装
+
+从 [GitHub Releases](https://github.com/dsjerry/prompt-lens/releases) 下载对应平台的预编译包（附 `.sha256` 校验）：
+
+| 平台 | 资产 |
+|---|---|
+| macOS arm64 / x86_64 | `prompt-lens-<tag>-macos-arm64.tar.gz` / `...-macos-x86_64.tar.gz` |
+| Linux x86_64 / aarch64 | `prompt-lens-<tag>-linux-x86_64.tar.gz` / `...-linux-aarch64.tar.gz` |
+| Windows x86_64 | `prompt-lens-<tag>-windows-x86_64.zip` |
+
+压缩包内含二进制、两个插件（`plugins/dsh`、`plugins/opencode`）、文档与样例。也可以从源码构建（需要 Rust 1.80+；`rusqlite` 与 `zstd` 均为 bundled，无需系统库）：
 
 ```bash
 cargo build --release --locked
@@ -201,7 +211,7 @@ docs/             格式核对、分发方案、基准与设计计划
 ## 文档
 
 - [`docs/formats.md`](docs/formats.md)：各家会话格式核对记录与限制
-- [`docs/distribution.md`](docs/distribution.md)：分发方案与未验证渠道说明（cargo / Homebrew / npm / dsh plugin）
+- [`docs/distribution.md`](docs/distribution.md)：分发方案与未验证渠道说明（GitHub Releases / cargo / Homebrew / npm / dsh plugin）
 - [`docs/benchmarks.md`](docs/benchmarks.md)：基准脚本用法与最近本机结果
 - [`docs/plan/00-概览.md`](docs/plan/00-概览.md)：设计与实施计划入口；进度见 [`docs/plan/05-实施计划.md`](docs/plan/05-实施计划.md)
 - [`plugins/dsh/README.md`](plugins/dsh/README.md)、[`plugins/opencode/README.md`](plugins/opencode/README.md)
@@ -236,4 +246,4 @@ CI 在 `ubuntu-latest` 与 `macos-latest`（Node 22）上运行上述测试与 r
 - Gemini CLI 与 Cursor 为 best-effort 静态解析：本机无官方 Gemini CLI 会话数据、未安装 Cursor，字段与存储结构未经真实数据核对；无法识别时只产出 warning 与空会话，不 panic。
 - 无头评审依赖本机 agent 与凭据：`dsh headless` 需要在 DSH profile 中配置可用的 provider/凭据（缺少时报 `MISSING_CREDENTIAL`）；本机 `claude -p` / `codex exec` 当前分别受网关模型识别与账号/网络环境影响，可用 `--reviewer mock` 离线验证流程。CI 测试不调用真实 LLM。
 - `rules` 只基于规则指标与已有评审缓存做提炼，不调用模型。
-- Homebrew tap、npm 包与插件市场渠道尚未发布，见 [`docs/distribution.md`](docs/distribution.md)。
+- Homebrew tap、npm 包与插件市场渠道尚未发布；预编译二进制通过 GitHub Releases 提供（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64），Windows 包仅含 CLI 与 JS 插件（`scripts/bench.sh` 仅 Unix），见 [`docs/distribution.md`](docs/distribution.md)。

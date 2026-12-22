@@ -16,9 +16,9 @@ use std::path::{Path, PathBuf};
 pub struct ClaudeAdapter;
 
 fn root() -> Result<PathBuf, String> {
-    std::env::var("HOME")
-        .map(|h| PathBuf::from(h).join(".claude").join("projects"))
-        .map_err(|_| "HOME 未设置".to_string())
+    text::home_dir()
+        .map(|h| h.join(".claude").join("projects"))
+        .ok_or_else(|| "HOME / USERPROFILE 未设置".to_string())
 }
 
 pub fn list_files(root: &Path) -> Vec<PathBuf> {

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 pub struct CursorAdapter;
 
 fn home_dir() -> Result<PathBuf, String> {
-    std::env::var("HOME").map(PathBuf::from).map_err(|_| "HOME 未设置".to_string())
+    text::home_dir().ok_or_else(|| "HOME / USERPROFILE 未设置".to_string())
 }
 
 /// 所有候选根目录（无论是否存在）

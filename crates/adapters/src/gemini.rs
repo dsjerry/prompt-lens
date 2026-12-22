@@ -22,9 +22,9 @@ use std::path::{Path, PathBuf};
 pub struct GeminiAdapter;
 
 fn root() -> Result<PathBuf, String> {
-    std::env::var("HOME")
-        .map(|h| PathBuf::from(h).join(".gemini"))
-        .map_err(|_| "HOME 未设置".to_string())
+    text::home_dir()
+        .map(|h| h.join(".gemini"))
+        .ok_or_else(|| "HOME / USERPROFILE 未设置".to_string())
 }
 
 fn candidate_dirs(root: &Path) -> Vec<PathBuf> {

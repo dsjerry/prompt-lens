@@ -339,7 +339,9 @@ pub fn prompt_lens_root() -> PathBuf {
     match std::env::var("PROMPT_LENS_HOME") {
         Ok(v) if !v.trim().is_empty() => PathBuf::from(v),
         _ => {
-            let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+            let home = crate::text::home_dir()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| ".".to_string());
             PathBuf::from(home).join(".prompt-lens")
         }
     }

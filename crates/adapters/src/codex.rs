@@ -20,9 +20,9 @@ use std::path::{Path, PathBuf};
 pub struct CodexAdapter;
 
 fn root() -> Result<PathBuf, String> {
-    std::env::var("HOME")
-        .map(|h| PathBuf::from(h).join(".codex").join("sessions"))
-        .map_err(|_| "HOME 未设置".to_string())
+    text::home_dir()
+        .map(|h| h.join(".codex").join("sessions"))
+        .ok_or_else(|| "HOME / USERPROFILE 未设置".to_string())
 }
 
 /// 递归查找 `rollout-*.jsonl`（不跟随符号链接，限制深度避免异常目录）
