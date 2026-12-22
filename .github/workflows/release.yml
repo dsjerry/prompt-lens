@@ -29,7 +29,7 @@ jobs:
             name: macos-x86_64
             archive: tar.gz
             binary: prompt-lens
-          - os: macos-15
+          - os: macos-latest
             name: macos-arm64
             archive: tar.gz
             binary: prompt-lens
