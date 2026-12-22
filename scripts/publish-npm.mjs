@@ -164,10 +164,30 @@ function main() {
       description: `Prebuilt prompt-lens CLI binary for ${p.pkg}`,
       os: [p.os],
       cpu: [p.cpu],
-      files: ['bin'],
+      files: ['bin', 'README.md'],
     }
     repoFields(pkg)
     fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
+    fs.writeFileSync(
+      path.join(pkgDir, 'README.md'),
+      [
+        `# ${pkgName}`,
+        '',
+        `Prebuilt \`prompt-lens\` binary for **${p.pkg}** (${p.os}/${p.cpu}).`,
+        '',
+        `This package is normally installed automatically as an optional dependency of [\`@dsjerry/prompt-lens\`](https://www.npmjs.com/package/@dsjerry/prompt-lens).`,
+        '',
+        '```bash',
+        'npm install -g @dsjerry/prompt-lens',
+        'prompt-lens --version',
+        '```',
+        '',
+        'If you install this platform package directly, make sure `@dsjerry/prompt-lens` (the CLI shim) is installed as well.',
+        '',
+        'Documentation: https://github.com/dsjerry/prompt-lens',
+        '',
+      ].join('\n'),
+    )
     publishDirs.push(pkgDir)
     console.log(`已生成 ${pkgName}@${args.version}`)
   }
@@ -204,6 +224,10 @@ function main() {
   // CLI 主包（依赖平台可选包；放最后发布）
   const cliDir = path.join(args.outDir, 'prompt-lens')
   copyDir(path.join(ROOT, 'npm/cli'), cliDir)
+  // README.md 在 npm/cli/ 目录内随 copyDir 一起复制；确保发布包含它
+  if (!fs.existsSync(path.join(cliDir, 'README.md'))) {
+    throw new Error('npm/cli/README.md 缺失')
+  }
   patchJson(path.join(cliDir, 'package.json'), (pkg) => {
     pkg.version = args.version
     pkg.optionalDependencies = {}
@@ -236,7 +260,9 @@ function main() {
       }
     }
     console.log(`\n发布 ${pkg.name}@${pkg.version} ...`)
-    run('npm', ['publish', '--access', 'public'], { cwd: dir, env: process.env })
+    const publishArgs = ['publish', '--access', 'public']
+    if (process.env.GITHUB_ACTIONS === 'true') publishArgs.push('--provenance')
+    run('npm', publishArgs, { cwd: dir, env: process.env })
   }
   console.log('\nnpm 发布完成。')
 }

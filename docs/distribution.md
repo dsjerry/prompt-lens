@@ -1,6 +1,6 @@
 # 分发与安装方案
 
-> 状态（2026-12-22）：**GitHub Releases 预编译包由 `.github/workflows/release.yml` 在 `v*` tag 时构建**（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64）；**npm 包已发布 `0.1.0`**（CLI 主包 + 5 个平台二进制包 + DSH / OpenCode 插件包）；**Homebrew tap 尚未发布**。下面区分「当前可直接使用的方式」与「待发布/待验证的方案」。
+> 状态（2026-12-22）：**GitHub Releases 预编译包由 `.github/workflows/release.yml` 在 `v*` tag 时构建**（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64）；**npm 包 `0.1.0` 已发布**（CLI 主包 + 5 个平台二进制包 + DSH / OpenCode 插件包）；`0.1.1` 已准备好通过 GitHub Actions Trusted Publishing（OIDC）发布（待 npmjs.com 各包配置 trusted publisher）；**Homebrew tap 尚未发布**。
 
 ## 1. 当前可用：npm 与 GitHub Releases 预编译包
 
@@ -69,7 +69,7 @@ prompt-lens scan --source dsh,opencode,claude-code --since 30d
 
 限制：需要额外维护 tap 仓库与 release tag；源码构建首次耗时较长；bottle 需要处理 macOS Gatekeeper/quarantine 与 glibc 版本；Windows 使用 GitHub Releases 压缩包，不走 Homebrew。
 
-## 3. npm 包（已发布 `0.1.0`）
+## 3. npm 包（`0.1.0` 已发布；`0.1.1` 走 Trusted Publishing）
 
 已发布到 npmjs：
 
@@ -92,14 +92,16 @@ dsh plugin --profile desktop add prompt-lens-plugin-dsh   # DSH 插件
 
 主包名用 `@dsjerry/prompt-lens` 是因为 npm 拒绝未 scoped 的 `prompt-lens`（与已有 `promptlens` 过近）。插件的 npm 包只包含 JS，仍需先安装 CLI 二进制（`npm install -g @dsjerry/prompt-lens` 或 Release 包）。
 
-构建与发布：`scripts/publish-npm.mjs` 会从 GitHub Release 资产解压二进制并生成 8 个包；`node scripts/publish-npm.mjs --tag v0.1.0 --publish [--skip-existing]` 可发布。`.github/workflows/release.yml` 的 npm job 会在配置 `NPM_TOKEN` secret 后于新 tag 自动发布；插件测试与名称映射在发布前完成。
+构建与发布：`scripts/publish-npm.mjs` 会从 GitHub Release 资产解压二进制并生成 8 个包；在 GitHub Actions 中（`GITHUB_ACTIONS=true`）会自动加 `--provenance`。`.github/workflows/release.yml` 的 `npm` job 使用 **npm Trusted Publishing（OIDC）**：job 权限为 `id-token: write` + `contents: read`，安装 `npm@^11.15.0`，不再需要 `NPM_TOKEN` secret。
+
+首次启用 trusted publishing 需要先在 npmjs.com 为 8 个包逐个配置（Packages → 包 → Settings → Trusted publishing → Add trusted publisher）：Provider 选 **GitHub Actions**，Repository 填 `dsjerry/prompt-lens`，Workflow 填 `release.yml`，Environment 留空，勾选允许 `npm publish`；也可以在本机通过 2FA 登录后运行 `scripts/trust-npm-packages.sh`（npm CLI 的 `npm trust github`；注意绕过 2FA 的 granular token 会被 npm 拒绝）。配置完成后推送 `v*` tag，release workflow 会自动发布带 provenance 的 npm 包。
 
 限制与未验证项：
 
 - npm 的 `optionalDependencies` 在 `--no-optional`、pnpm/yarn 某些配置或离线环境下可能不安装平台包，此时用 `PROMPT_LENS_BIN` 或重新安装；shim 会给出提示。
 - musl/Alpine 暂无构建；Windows 仅 x64，macOS 提供 arm64/x64，Linux 提供 x86_64/aarch64（glibc）。
 - 平台包版本必须与主包严格同步；重新发布需更新版本号（`Cargo.toml` 与 tag 对齐）。
-- 本次 npm 发布使用本机 npm 登录账号；未来自动发布需要在 GitHub 仓库配置 `NPM_TOKEN` secret。
+- `0.1.0` 为本机 npm 登录账号手工发布（当时未配 trusted publisher）；`0.1.1` 起改为 GitHub Actions Trusted Publishing（OIDC）并带 provenance，需要先在 npmjs.com 配置 trusted publisher（见上）。
 
 ## 4. DSH 插件安装与 PATH 检测
 
@@ -150,8 +152,8 @@ OpenCode 桥接插件不需要二进制即可写 inbox；`prompt-lens suggest` �
 ## 5. 未实测清单
 
 - Homebrew tap / Formula / bottle：未创建、未发布、未实测。
-- npm 包：`@dsjerry/prompt-lens`（macOS arm64 实测安装并运行 `--version` / `doctors`）、`opencode plugin add prompt-lens-plugin-opencode` 与 `dsh plugin --profile <temp> add prompt-lens-plugin-dsh`（隔离环境实测安装成功）；Windows/Linux 的 npm 安装仅由 CI 构建对应平台二进制，未逐平台手工运行 npm 安装。
+- npm 包：`0.1.0` 已发布，`@dsjerry/prompt-lens`（macOS arm64 实测安装并运行 `--version` / `doctors`）、`opencode plugin add prompt-lens-plugin-opencode` 与 `dsh plugin --profile <temp> add prompt-lens-plugin-dsh`（隔离环境实测安装成功）；`0.1.0` 的主包与平台包缺少 README，源码已修复，待 `0.1.1` 通过 Trusted Publishing 发布；Windows/Linux 的 npm 安装仅由 CI 构建对应平台二进制，未逐平台手工运行 npm 安装。
 - `dsh plugin add <git 地址>`：npm 与本地 `link:` 已验证；远程 git 安装写法尚未实测。
-- npm 自动发布 workflow job：已加入 `.github/workflows/release.yml`，需在仓库配置 `NPM_TOKEN` secret 后生效；本次 `0.1.0` 为本机登录账号手工发布。
+- npm 自动发布 workflow job：已改为 OIDC Trusted Publishing（`id-token: write`，无需 `NPM_TOKEN`）；需先在 npmjs.com 为 8 个包配置 trusted publisher（或本机通过 2FA 后运行 `scripts/trust-npm-packages.sh`），之后 `v*` tag 自动发布 `0.1.1+`。
 - GitHub Releases 各平台压缩包的运行验证：由 `.github/workflows/release.yml` 构建并上传校验文件；本地与真实环境测试覆盖了 macOS 构建与功能，Windows/Linux 二进制只做构建与打包，未在每个平台逐一做完整运行时回归。
 - CI workflow（`.github/workflows/ci.yml`）：已在 GitHub Actions 上运行；本地按同样命令验证。

@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-prompt-lens",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "PromptLens 的 DSH 前端：注册 /prompt-lens 斜杠命令，调用本机 prompt-lens 二进制扫描会话并渲染诊断摘要。解析与指标都在 CLI 里，插件只是薄壳。",

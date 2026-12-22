@@ -1,23 +1,24 @@
 {
   "name": "@dsjerry/prompt-lens",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Cross-CLI AI collaboration quality analyzer (PromptLens CLI)",
   "license": "MIT",
   "bin": {
     "prompt-lens": "bin/prompt-lens.js"
   },
   "files": [
-    "bin/prompt-lens.js"
+    "bin/prompt-lens.js",
+    "README.md"
   ],
   "engines": {
     "node": ">=18"
   },
   "optionalDependencies": {
-    "prompt-lens-darwin-arm64": "0.1.0",
-    "prompt-lens-darwin-x64": "0.1.0",
-    "prompt-lens-linux-arm64": "0.1.0",
-    "prompt-lens-linux-x64": "0.1.0",
-    "prompt-lens-windows-x64": "0.1.0"
+    "prompt-lens-darwin-arm64": "0.1.1",
+    "prompt-lens-darwin-x64": "0.1.1",
+    "prompt-lens-linux-arm64": "0.1.1",
+    "prompt-lens-linux-x64": "0.1.1",
+    "prompt-lens-windows-x64": "0.1.1"
   },
   "repository": {
     "type": "git",

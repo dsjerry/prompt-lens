@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "prompt-lens-adapters"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "prompt-lens-core",
  "rusqlite",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "prompt-lens-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "prompt-lens-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
  "serde",
