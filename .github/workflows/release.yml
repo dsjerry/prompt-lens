@@ -25,11 +25,11 @@ jobs:
             name: linux-aarch64
             archive: tar.gz
             binary: prompt-lens
-          - os: macos-13
+          - os: macos-15-intel
             name: macos-x86_64
             archive: tar.gz
             binary: prompt-lens
-          - os: macos-14
+          - os: macos-15
             name: macos-arm64
             archive: tar.gz
             binary: prompt-lens
