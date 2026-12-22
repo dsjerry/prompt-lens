@@ -21,22 +21,33 @@ jobs:
             name: linux-x86_64
             archive: tar.gz
             binary: prompt-lens
+            binary_path: target/release/prompt-lens
+            cross_target: ''
           - os: ubuntu-24.04-arm
             name: linux-aarch64
             archive: tar.gz
             binary: prompt-lens
+            binary_path: target/release/prompt-lens
+            cross_target: ''
           - os: macos-15-intel
             name: macos-x86_64
             archive: tar.gz
             binary: prompt-lens
-          - os: macos-latest
+            binary_path: target/release/prompt-lens
+            cross_target: ''
+          # macOS arm64 在 Intel runner 上交叉编译，避免 arm64 runner 队列拥塞
+          - os: macos-15-intel
             name: macos-arm64
             archive: tar.gz
             binary: prompt-lens
+            binary_path: target/aarch64-apple-darwin/release/prompt-lens
+            cross_target: aarch64-apple-darwin
           - os: windows-latest
             name: windows-x86_64
             archive: zip
             binary: prompt-lens.exe
+            binary_path: target/release/prompt-lens.exe
+            cross_target: ''
     steps:
       - uses: actions/checkout@v4
 
@@ -44,11 +55,25 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Add Rust target (cross)
+        if: matrix.cross_target != ''
+        run: rustup target add ${{ matrix.cross_target }}
+
       - name: Cargo test
+        if: matrix.cross_target == ''
         run: cargo test --workspace --locked
 
+      - name: Cargo check (cross target)
+        if: matrix.cross_target != ''
+        run: cargo check --workspace --tests --locked --target ${{ matrix.cross_target }}
+
       - name: Build release binary
+        if: matrix.cross_target == ''
         run: cargo build --release --locked
+
+      - name: Build release binary (cross)
+        if: matrix.cross_target != ''
+        run: cargo build --release --locked --target ${{ matrix.cross_target }}
 
       - name: Package (Unix)
         if: runner.os != 'Windows'
@@ -59,7 +84,7 @@ jobs:
           STAGE="prompt-lens-${VERSION}-${{ matrix.name }}"
           rm -rf "$STAGE" "$STAGE.tar.gz" "$STAGE.tar.gz.sha256"
           mkdir -p "$STAGE"
-          cp "target/release/${{ matrix.binary }}" "$STAGE/"
+          cp "${{ matrix.binary_path }}" "$STAGE/${{ matrix.binary }}"
           cp README.md README.en.md "$STAGE/"
           cp -R docs examples plugins "$STAGE/"
           tar -czf "$STAGE.tar.gz" "$STAGE"
@@ -74,7 +99,7 @@ jobs:
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           if (Test-Path "$stage.zip") { Remove-Item -Force "$stage.zip" }
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "target/release/${{ matrix.binary }}" "$stage/"
+          Copy-Item "${{ matrix.binary_path }}" "$stage/"
           Copy-Item README.md, README.en.md "$stage/"
           Copy-Item docs, examples, plugins "$stage/" -Recurse
           Compress-Archive -Path "$stage/*" -DestinationPath "$stage.zip"
