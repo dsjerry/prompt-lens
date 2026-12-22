@@ -1,6 +1,6 @@
 # 分发与安装方案
 
-> 状态（2026-12-22）：**GitHub Releases 预编译包由 `.github/workflows/release.yml` 在 `v*` tag 时构建**（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64）；**npm 包 `0.1.0` 曾拆成 8 个包发布**；`0.1.1` 已改为**单包 `@dsjerry/prompt-lens`**（CLI shim + 5 个平台二进制 + DSH/OpenCode 插件），`@dsjerry/prompt-lens` 的 GitHub Actions trusted publisher 已配置，等待推送 tag 自动发布；**Homebrew tap 尚未发布**。
+> 状态（2026-12-22）：**GitHub Releases 预编译包由 `.github/workflows/release.yml` 在 `v*` tag 时构建**（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64）；**npm 统一单包 `@dsjerry/prompt-lens@0.1.1` 已通过 GitHub Actions Trusted Publishing（OIDC）发布**（带 provenance、README，内含 CLI + 5 个平台二进制 + DSH/OpenCode 插件）；`0.1.0` 旧多包版本待清理（需 2FA 会话）；**Homebrew tap 尚未发布**。
 
 ## 1. 当前可用：npm 与 GitHub Releases 预编译包
 
@@ -90,7 +90,7 @@ dsh plugin --profile desktop add @dsjerry/prompt-lens     # DSH 插件（macOS �
 
 主包名用 `@dsjerry/prompt-lens` 是因为 npm 拒绝未 scoped 的 `prompt-lens`（与已有 `promptlens` 过近）。
 
-历史：`0.1.0` 曾拆成 8 个包（`@dsjerry/prompt-lens` + 5 个 `optionalDependencies` 平台包 + 2 个插件包），且主包/平台包缺少 README；合并为单包后，旧的多余 `0.1.0` 包在 `0.1.1` 发布后 `npm unpublish` 清理。
+历史：`0.1.0` 曾拆成 8 个包（`@dsjerry/prompt-lens` + 5 个 `optionalDependencies` 平台包 + 2 个插件包），且主包/平台包缺少 README。`0.1.1` 已合并为一个带 README 与 provenance 的单包；旧 `0.1.0` 及 7 个多余包需用带 2FA 的 npm 会话清理（`scripts/cleanup-old-npm-packages.sh`，或 npmjs.com 手动 Unpublish）；本机绕过 2FA 的 token 会被 403 拒绝。
 
 构建与发布：`scripts/publish-npm.mjs` 从 GitHub Release 资产解压 5 个平台二进制并生成统一单包；在 GitHub Actions 中（`GITHUB_ACTIONS=true`）自动加 `--provenance`。`.github/workflows/release.yml` 的 `npm` job 使用 **npm Trusted Publishing（OIDC）**：job 权限为 `id-token: write` + `contents: read`，安装 `npm@^11.15.0`，不需要 `NPM_TOKEN` secret。只需在 npmjs.com 为 `@dsjerry/prompt-lens` 配置 trusted publisher（Provider `GitHub Actions`，Repository `dsjerry/prompt-lens`，Workflow `release.yml`，Environment 留空，勾选允许 `npm publish`）；本机也可用 `scripts/trust-npm-packages.sh`（需通过 2FA 的 npm 登录会话，绕过 2FA 的 granular token 会被拒绝）。
 
@@ -151,8 +151,9 @@ OpenCode 桥接插件不需要二进制即可写 inbox；`prompt-lens suggest` �
 ## 5. 未实测清单
 
 - Homebrew tap / Formula / bottle：未创建、未发布、未实测。
-- npm 单包 `0.1.1`：代码改为单包并补齐 README，待推送 `v0.1.1` tag 由 Trusted Publishing 发布并验证；`0.1.0` 旧多包版本已用本机 token 发布，README 缺失问题在 `0.1.1` 修复。
+- npm 单包 `0.1.1`：已通过 GitHub Actions Trusted Publishing（OIDC）发布，含 provenance 与 README；已实测 `npm install @dsjerry/prompt-lens@0.1.1`（macOS arm64）、`opencode plugin add @dsjerry/prompt-lens` 并在真实 OpenCode 运行中加载插件写入 inbox、`dsh plugin --profile <temp> add @dsjerry/prompt-lens`（安装与 `--dump-config` 插入 `prompt-lens-host`，`resolveBin` 能找到包内二进制）。Windows/Linux 的 npm 安装仅由 CI 构建对应平台二进制，未逐平台手工运行 npm 安装。
+- 旧多包清理：`0.1.0` 的 `@dsjerry/prompt-lens` + 7 个分拆包尚未 unpublish；本机 npm token 绕过 2FA 被 403 拒绝，需执行 `npm login --auth-type=web` 后运行 `scripts/cleanup-old-npm-packages.sh` 或在 npmjs.com 手动删除。
 - `dsh plugin add <git 地址>`：npm 与本地 `link:` 已验证；远程 git 安装写法尚未实测。
-- npm 自动发布 workflow job：已改为 OIDC Trusted Publishing（`id-token: write`，无需 `NPM_TOKEN`）；`@dsjerry/prompt-lens` 的 trusted publisher 已配置，`0.1.1` 首次走此路径发布。
+- npm 自动发布 workflow job：已改为 OIDC Trusted Publishing（`id-token: write`，无需 `NPM_TOKEN`）；`@dsjerry/prompt-lens` 的 trusted publisher 已配置，`0.1.1` 已走此路径发布并生成 provenance。
 - GitHub Releases 各平台压缩包的运行验证：由 `.github/workflows/release.yml` 构建并上传校验文件；本地与真实环境测试覆盖了 macOS 构建与功能，Windows/Linux 二进制只做构建与打包，未在每个平台逐一做完整运行时回归。
 - CI workflow（`.github/workflows/ci.yml`）：已在 GitHub Actions 上运行；本地按同样命令验证。
