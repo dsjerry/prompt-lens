@@ -57,8 +57,7 @@ You can also install via npm (Node 18+; the matching binary is pulled in through
 
 ```bash
 npm install -g @dsjerry/prompt-lens
-# Platform binary packages: prompt-lens-darwin-arm64 / prompt-lens-darwin-x64 /
-# prompt-lens-linux-x64 / prompt-lens-linux-arm64 / prompt-lens-windows-x64
+# One package contains the CLI shim + prebuilt binaries for macOS/Linux/Windows + DSH/OpenCode plugins
 ```
 
 You can also build from source (Rust 1.80+; `rusqlite` and `zstd` are bundled, so no system libraries are needed):
@@ -221,7 +220,7 @@ Make sure `prompt-lens` is on `PATH` (`npm install -g @dsjerry/prompt-lens` or t
 ```bash
 # macOS; on other systems use your own dsh executable
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop add prompt-lens-plugin-dsh
+  plugin --profile desktop add @dsjerry/prompt-lens
 ```
 
 You can also install the local plugin from the release package or repository (`<pkg>` is the extracted package or repository root):
@@ -243,11 +242,11 @@ Reopen DSH and type `/prompt-lens` to verify:
 | `/prompt-lens rules [agents\|claude\|dsh]` | Export rule snippets to `reports/rules-<format>.md` |
 | `/prompt-lens report` / `open` | Generate / open the full report |
 
-The plugin listens for the host's `session/event` `turn/end` events and writes them to the inbox; after each turn, run `/prompt-lens suggest` for suggestions. In the profile's `cordis.patch.yml`, override `prompt-lens-host` config keys `bin` / `since` / `timeoutMs` / `reviewer` / `sample` / `realtime`; cards support one-click copy for rules and suggestions (visuals need manual confirmation after restarting DSH). Uninstall (`prompt-lens-plugin-dsh` for the npm install; `@local/dsh-prompt-lens` for a local link):
+The plugin listens for the host's `session/event` `turn/end` events and writes them to the inbox; after each turn, run `/prompt-lens suggest` for suggestions. In the profile's `cordis.patch.yml`, override `prompt-lens-host` config keys `bin` / `since` / `timeoutMs` / `reviewer` / `sample` / `realtime`; cards support one-click copy for rules and suggestions (visuals need manual confirmation after restarting DSH). Uninstall (`@dsjerry/prompt-lens` for the npm install; `@local/dsh-prompt-lens` for a local link):
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop remove prompt-lens-plugin-dsh
+  plugin --profile desktop remove @dsjerry/prompt-lens
 ```
 
 See [`plugins/dsh/README.md`](plugins/dsh/README.md) for full details.
@@ -257,7 +256,7 @@ See [`plugins/dsh/README.md`](plugins/dsh/README.md) for full details.
 A single-file bridge using only Node built-in modules. It supports both the OpenCode plugin API V2 descriptor and the V1 factory, and appends per-turn summaries to the shared inbox. Recommended terminal install:
 
 ```bash
-opencode plugin add prompt-lens-plugin-opencode
+opencode plugin add @dsjerry/prompt-lens
 ```
 
 You can also copy the single file from the release package or repository manually (no extra dependencies):

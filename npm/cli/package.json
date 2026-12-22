@@ -1,24 +1,43 @@
 {
   "name": "@dsjerry/prompt-lens",
   "version": "0.1.1",
-  "description": "Cross-CLI AI collaboration quality analyzer (PromptLens CLI)",
+  "description": "Cross-CLI AI collaboration quality analyzer (CLI + DSH/OpenCode plugins)",
   "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
   "bin": {
-    "prompt-lens": "bin/prompt-lens.js"
+    "prompt-lens": "bin/prompt-lens.cjs"
   },
   "files": [
-    "bin/prompt-lens.js",
+    "bin",
+    "index.js",
+    "dsh-host.js",
+    "client.js",
+    "cordis.patch.yml",
+    "opencode-plugin.js",
     "README.md"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=18",
+    "dsh": "^0.3.0-rc.2"
   },
-  "optionalDependencies": {
-    "prompt-lens-darwin-arm64": "0.1.1",
-    "prompt-lens-darwin-x64": "0.1.1",
-    "prompt-lens-linux-arm64": "0.1.1",
-    "prompt-lens-linux-x64": "0.1.1",
-    "prompt-lens-windows-x64": "0.1.1"
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ],
+      "platform": "web"
+    }
   },
   "repository": {
     "type": "git",

@@ -66,9 +66,19 @@ function isExecutableFile(p) {
   }
 }
 
+// 统一 npm 包内的二进制布局：bin/binaries/<platform>-<arch>/prompt-lens[.exe]
+const BUNDLED_BIN = path.join(
+  PLUGIN_ROOT,
+  'bin',
+  'binaries',
+  `${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch}`,
+  process.platform === 'win32' ? 'prompt-lens.exe' : 'prompt-lens',
+)
+
 export function resolveBin(config = {}) {
   const candidates = [
     typeof config.bin === 'string' && config.bin.trim() ? config.bin.trim() : null,
+    BUNDLED_BIN,
     path.join(REPO_ROOT, 'target', 'release', 'prompt-lens'),
     path.join(os.homedir(), '.cargo', 'bin', 'prompt-lens'),
   ].filter(Boolean)

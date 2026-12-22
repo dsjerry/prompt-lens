@@ -4,6 +4,14 @@
 
 [简体中文 README](https://github.com/dsjerry/prompt-lens/blob/main/README.md) · [English README](https://github.com/dsjerry/prompt-lens/blob/main/README.en.md) · [GitHub](https://github.com/dsjerry/prompt-lens)
 
+This single package contains:
+
+- the `prompt-lens` CLI shim and prebuilt binaries for **macOS arm64/x64, Linux x86_64/arm64, and Windows x64** (all platforms bundled);
+- the DSH plugin (`/prompt-lens` slash commands + realtime `turn/end` inbox);
+- the OpenCode plugin bridge (per-turn events → inbox).
+
+Requires Node 18+.
+
 ## Install
 
 ```bash
@@ -12,11 +20,7 @@ npm install -g @dsjerry/prompt-lens
 npx @dsjerry/prompt-lens doctors
 ```
 
-This package is a thin Node shim. The matching prebuilt binary is installed automatically through `optionalDependencies` (`prompt-lens-darwin-arm64`, `prompt-lens-darwin-x64`, `prompt-lens-linux-x64`, `prompt-lens-linux-arm64`, `prompt-lens-windows-x64`). Requires Node 18+.
-
-Other installation options (GitHub Releases archives, `cargo install`, Homebrew coming later) are documented in the [repository](https://github.com/dsjerry/prompt-lens#quick-start).
-
-## Quick start
+## CLI quick start
 
 ```bash
 prompt-lens doctors                     # detect data sources and headless reviewers
@@ -33,11 +37,15 @@ prompt-lens init --source codex
 prompt-lens suggest
 ```
 
-## Plugins
+## Plugins (same package)
 
 ```bash
-opencode plugin add prompt-lens-plugin-opencode
-dsh plugin --profile desktop add prompt-lens-plugin-dsh
+# OpenCode
+opencode plugin add @dsjerry/prompt-lens
+
+# DSH (fully quit DSH first; adjust the dsh path on your system)
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+  plugin --profile desktop add @dsjerry/prompt-lens
 ```
 
 Plugins write per-turn summaries to `~/.prompt-lens/inbox/` (override with `PROMPT_LENS_HOME`); `prompt-lens suggest` reads the latest event.

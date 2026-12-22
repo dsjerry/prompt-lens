@@ -1,4 +1,4 @@
-# prompt-lens-plugin-dsh
+# DSH 插件（@dsjerry/prompt-lens）
 
 PromptLens 的 DSH 前端（薄壳）。注册 `/prompt-lens` 斜杠命令，调用本机 `prompt-lens` 二进制扫描会话，并把 `--json` 报告渲染成聊天里的摘要；同时监听宿主 `session/event` 的 `turn/end`，把每轮摘要追加到 inbox 供 `prompt-lens suggest` 使用。解析、指标、归因都在 CLI 里，插件不含任何分析逻辑。
 
@@ -64,7 +64,7 @@ DSH 对斜杠命令结果默认用「通用命令卡片」：纯文本、不解�
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop add prompt-lens-plugin-dsh
+  plugin --profile desktop add @dsjerry/prompt-lens
 ```
 
 重开 DSH，输入 `/prompt-lens` 验证；`/prompt-lens suggest` 与 `/prompt-lens rules` 可验证实时 inbox 与规则导出。
@@ -73,7 +73,7 @@ DSH 对斜杠命令结果默认用「通用命令卡片」：纯文本、不解�
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop remove prompt-lens-plugin-dsh
+  plugin --profile desktop remove @dsjerry/prompt-lens
 ```
 
 ### 本地 link（开发 / 离线，Release 包内也含插件）

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// 从 GitHub Release 资产构建并（可选）发布 npm 包：
-//   - prompt-lens（CLI 主包，node shim + optionalDependencies 平台二进制）
-//   - prompt-lens-<platform>（5 个平台预编译二进制包）
-//   - prompt-lens-plugin-dsh / prompt-lens-plugin-opencode（插件包）
+// 从 GitHub Release 资产构建并（可选）发布统一 npm 包 @dsjerry/prompt-lens：
+//   - CLI shim + 5 个平台预编译二进制（都放在同一个包里）
+//   - DSH 插件（host + client + cordis.patch.yml）
+//   - OpenCode 插件桥接
 //
 // 用法：
-//   node scripts/publish-npm.mjs --tag v0.1.0                 # 只生成到 npm-dist/
-//   node scripts/publish-npm.mjs --tag v0.1.0 --publish       # 构建并 npm publish
-//   node scripts/publish-npm.mjs --tag v0.1.0 --assets <dir>  # 使用已下载的 Release 资产
+//   node scripts/publish-npm.mjs --tag v0.1.1                 # 只生成到 npm-dist/prompt-lens
+//   node scripts/publish-npm.mjs --tag v0.1.1 --publish       # 构建并 npm publish
+//   node scripts/publish-npm.mjs --tag v0.1.1 --assets <dir>  # 使用已下载的 Release 资产
 //
 // 依赖：gh（未指定 --assets 时下载 Release 资产）、tar/unzip（解压）、npm（发布）。
 
@@ -19,6 +19,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const PACKAGE_NAME = '@dsjerry/prompt-lens'
 
 function parseArgs(argv) {
   const out = {
@@ -45,7 +46,7 @@ function parseArgs(argv) {
     else if (a === '--publish') out.publish = true
     else if (a === '--skip-existing') out.skipExisting = true
     else if (a === '-h' || a === '--help') {
-      console.log('用法: node scripts/publish-npm.mjs --tag v0.1.0 [--assets <dir>] [--out <dir>] [--publish] [--skip-existing]')
+      console.log('用法: node scripts/publish-npm.mjs --tag v0.1.1 [--assets <dir>] [--out <dir>] [--publish] [--skip-existing]')
       process.exit(0)
     } else {
       throw new Error(`未知参数: ${a}`)
@@ -98,12 +99,13 @@ function findFile(dir, name) {
   return null
 }
 
+// 与 npm/cli/bin/prompt-lens.cjs 和 plugins/dsh/index.js 中的目录命名保持一致
 const PLATFORMS = [
-  { pkg: 'linux-x64', asset: 'linux-x86_64', os: 'linux', cpu: 'x64', archive: 'tar.gz' },
-  { pkg: 'linux-arm64', asset: 'linux-aarch64', os: 'linux', cpu: 'arm64', archive: 'tar.gz' },
-  { pkg: 'darwin-arm64', asset: 'macos-arm64', os: 'darwin', cpu: 'arm64', archive: 'tar.gz' },
-  { pkg: 'darwin-x64', asset: 'macos-x86_64', os: 'darwin', cpu: 'x64', archive: 'tar.gz' },
-  { pkg: 'windows-x64', asset: 'windows-x86_64', os: 'win32', cpu: 'x64', archive: 'zip' },
+  { pkg: 'linux-x64', asset: 'linux-x86_64', archive: 'tar.gz' },
+  { pkg: 'linux-arm64', asset: 'linux-aarch64', archive: 'tar.gz' },
+  { pkg: 'darwin-arm64', asset: 'macos-arm64', archive: 'tar.gz' },
+  { pkg: 'darwin-x64', asset: 'macos-x86_64', archive: 'tar.gz' },
+  { pkg: 'windows-x64', asset: 'windows-x86_64', archive: 'zip' },
 ]
 
 function repoFields(pkg) {
@@ -111,6 +113,10 @@ function repoFields(pkg) {
   pkg.repository = { type: 'git', url: 'git+https://github.com/dsjerry/prompt-lens.git' }
   pkg.homepage = 'https://github.com/dsjerry/prompt-lens'
   pkg.bugs = { url: 'https://github.com/dsjerry/prompt-lens/issues' }
+}
+
+function ensureFile(p) {
+  if (!fs.existsSync(p)) throw new Error(`缺少必要文件: ${p}`)
 }
 
 function main() {
@@ -129,20 +135,22 @@ function main() {
   }
 
   fs.rmSync(args.outDir, { recursive: true, force: true })
-  fs.mkdirSync(args.outDir, { recursive: true })
+  const pkgDir = path.join(args.outDir, 'prompt-lens')
+  fs.mkdirSync(pkgDir, { recursive: true })
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-lens-npm-extract-'))
 
-  const publishDirs = []
+  // 1. CLI shim 与 README/package.json 模板
+  copyDir(path.join(ROOT, 'npm/cli'), pkgDir)
 
+  // 2. 平台二进制放入 bin/binaries/<platform>/
   for (const p of PLATFORMS) {
-    const pkgName = `prompt-lens-${p.pkg}`
     const assetName = `prompt-lens-${args.tag}-${p.asset}.${p.archive}`
     const assetPath = path.join(assetsDir, assetName)
     if (!fs.existsSync(assetPath)) throw new Error(`找不到 Release 资产: ${assetPath}`)
 
     const extractDir = path.join(tmpRoot, p.pkg)
     fs.mkdirSync(extractDir, { recursive: true })
-    const exeName = p.os === 'win32' ? 'prompt-lens.exe' : 'prompt-lens'
+    const exeName = p.pkg.startsWith('windows-') ? 'prompt-lens.exe' : 'prompt-lens'
     if (p.archive === 'tar.gz') {
       run('tar', ['-xzf', assetPath, '-C', extractDir])
     } else {
@@ -152,118 +160,73 @@ function main() {
     const found = findFile(extractDir, exeName)
     if (!found) throw new Error(`资产 ${assetName} 中找不到 ${exeName}`)
 
-    const pkgDir = path.join(args.outDir, pkgName)
-    fs.mkdirSync(path.join(pkgDir, 'bin'), { recursive: true })
-    const target = path.join(pkgDir, 'bin', exeName)
+    const binDir = path.join(pkgDir, 'bin', 'binaries', p.pkg)
+    fs.mkdirSync(binDir, { recursive: true })
+    const target = path.join(binDir, exeName)
     fs.copyFileSync(found, target)
-    if (p.os !== 'win32') fs.chmodSync(target, 0o755)
-
-    const pkg = {
-      name: pkgName,
-      version: args.version,
-      description: `Prebuilt prompt-lens CLI binary for ${p.pkg}`,
-      os: [p.os],
-      cpu: [p.cpu],
-      files: ['bin', 'README.md'],
-    }
-    repoFields(pkg)
-    fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
-    fs.writeFileSync(
-      path.join(pkgDir, 'README.md'),
-      [
-        `# ${pkgName}`,
-        '',
-        `Prebuilt \`prompt-lens\` binary for **${p.pkg}** (${p.os}/${p.cpu}).`,
-        '',
-        `This package is normally installed automatically as an optional dependency of [\`@dsjerry/prompt-lens\`](https://www.npmjs.com/package/@dsjerry/prompt-lens).`,
-        '',
-        '```bash',
-        'npm install -g @dsjerry/prompt-lens',
-        'prompt-lens --version',
-        '```',
-        '',
-        'If you install this platform package directly, make sure `@dsjerry/prompt-lens` (the CLI shim) is installed as well.',
-        '',
-        'Documentation: https://github.com/dsjerry/prompt-lens',
-        '',
-      ].join('\n'),
-    )
-    publishDirs.push(pkgDir)
-    console.log(`已生成 ${pkgName}@${args.version}`)
+    if (!p.pkg.startsWith('windows-')) fs.chmodSync(target, 0o755)
   }
 
-  // DSH 插件：源码里保留 @local/dsh-prompt-lens 以兼容本地 link；发布包使用公开包名。
-  const dshDir = path.join(args.outDir, 'prompt-lens-plugin-dsh')
-  copyDir(path.join(ROOT, 'plugins/dsh'), dshDir)
-  for (const file of ['package.json', 'cordis.patch.yml', 'client.js', 'index.js']) {
-    replaceInFile(path.join(dshDir, file), [['@local/dsh-prompt-lens', 'prompt-lens-plugin-dsh']])
-  }
-  patchJson(path.join(dshDir, 'package.json'), (pkg) => {
-    pkg.name = 'prompt-lens-plugin-dsh'
+  // 3. DSH 插件（host / client / patch），包名统一为 @dsjerry/prompt-lens
+  fs.copyFileSync(path.join(ROOT, 'plugins/dsh/index.js'), path.join(pkgDir, 'dsh-host.js'))
+  replaceInFile(path.join(pkgDir, 'dsh-host.js'), [['@local/dsh-prompt-lens', PACKAGE_NAME]])
+  fs.copyFileSync(path.join(ROOT, 'plugins/dsh/client.js'), path.join(pkgDir, 'client.js'))
+  replaceInFile(path.join(pkgDir, 'client.js'), [['@local/dsh-prompt-lens', PACKAGE_NAME]])
+  fs.copyFileSync(path.join(ROOT, 'plugins/dsh/cordis.patch.yml'), path.join(pkgDir, 'cordis.patch.yml'))
+  replaceInFile(path.join(pkgDir, 'cordis.patch.yml'), [['@local/dsh-prompt-lens', PACKAGE_NAME]])
+
+  // 4. OpenCode 插件桥接
+  fs.copyFileSync(path.join(ROOT, 'plugins/opencode/index.js'), path.join(pkgDir, 'opencode-plugin.js'))
+
+  // 5. 统一入口：DSH host 具名导出 + OpenCode 默认/具名导出
+  fs.writeFileSync(
+    path.join(pkgDir, 'index.js'),
+    [
+      '// Unified entry for @dsjerry/prompt-lens',
+      '// - DSH host plugin: named exports (name / inject / apply / ...)',
+      '// - OpenCode plugin: default descriptor + PromptLensPlugin / setupPromptLensV2',
+      "export * from './dsh-host.js'",
+      "export { default, PromptLensPlugin, setupPromptLensV2 } from './opencode-plugin.js'",
+      '',
+    ].join('\n'),
+  )
+
+  // 6. 更新 package.json 版本与仓库字段
+  patchJson(path.join(pkgDir, 'package.json'), (pkg) => {
+    pkg.name = PACKAGE_NAME
     pkg.version = args.version
     delete pkg.private
     repoFields(pkg)
-    pkg.files = ['cordis.patch.yml', 'index.js', 'client.js', 'README.md', 'test']
   })
-  publishDirs.push(dshDir)
-  console.log(`已生成 prompt-lens-plugin-dsh@${args.version}`)
 
-  // OpenCode 插件
-  const ocDir = path.join(args.outDir, 'prompt-lens-plugin-opencode')
-  copyDir(path.join(ROOT, 'plugins/opencode'), ocDir)
-  patchJson(path.join(ocDir, 'package.json'), (pkg) => {
-    pkg.name = 'prompt-lens-plugin-opencode'
-    pkg.version = args.version
-    delete pkg.private
-    repoFields(pkg)
-    pkg.files = ['index.js', 'README.md', 'test']
-  })
-  publishDirs.push(ocDir)
-  console.log(`已生成 prompt-lens-plugin-opencode@${args.version}`)
-
-  // CLI 主包（依赖平台可选包；放最后发布）
-  const cliDir = path.join(args.outDir, 'prompt-lens')
-  copyDir(path.join(ROOT, 'npm/cli'), cliDir)
-  // README.md 在 npm/cli/ 目录内随 copyDir 一起复制；确保发布包含它
-  if (!fs.existsSync(path.join(cliDir, 'README.md'))) {
-    throw new Error('npm/cli/README.md 缺失')
+  for (const necessary of ['package.json', 'README.md', 'index.js', 'dsh-host.js', 'client.js', 'cordis.patch.yml', 'opencode-plugin.js', 'bin/prompt-lens.cjs']) {
+    ensureFile(path.join(pkgDir, necessary))
   }
-  patchJson(path.join(cliDir, 'package.json'), (pkg) => {
-    pkg.version = args.version
-    pkg.optionalDependencies = {}
-    for (const p of PLATFORMS) {
-      pkg.optionalDependencies[`prompt-lens-${p.pkg}`] = args.version
-    }
-    repoFields(pkg)
-  })
-  publishDirs.push(cliDir)
-  console.log(`已生成 prompt-lens@${args.version}`)
 
   fs.rmSync(tmpRoot, { recursive: true, force: true })
-  console.log(`\n所有包已生成到 ${args.outDir}`)
+  console.log(`已生成 ${PACKAGE_NAME}@${args.version} 到 ${pkgDir}`)
+  console.log('内容: CLI shim + 5 平台二进制 + DSH 插件 + OpenCode 插件')
 
   if (!args.publish) {
     console.log('未指定 --publish，仅生成包。')
     return
   }
 
-  for (const dir of publishDirs) {
-    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
-    if (args.skipExisting) {
-      const exists = spawnSync('npm', ['view', `${pkg.name}@${pkg.version}`, 'version'], {
-        stdio: 'ignore',
-        env: process.env,
-      })
-      if (exists.status === 0) {
-        console.log(`跳过已发布：${pkg.name}@${pkg.version}`)
-        continue
-      }
+  if (args.skipExisting) {
+    const exists = spawnSync('npm', ['view', `${PACKAGE_NAME}@${args.version}`, 'version'], {
+      stdio: 'ignore',
+      env: process.env,
+    })
+    if (exists.status === 0) {
+      console.log(`跳过已发布：${PACKAGE_NAME}@${args.version}`)
+      return
     }
-    console.log(`\n发布 ${pkg.name}@${pkg.version} ...`)
-    const publishArgs = ['publish', '--access', 'public']
-    if (process.env.GITHUB_ACTIONS === 'true') publishArgs.push('--provenance')
-    run('npm', publishArgs, { cwd: dir, env: process.env })
   }
+
+  console.log(`\n发布 ${PACKAGE_NAME}@${args.version} ...`)
+  const publishArgs = ['publish', '--access', 'public']
+  if (process.env.GITHUB_ACTIONS === 'true') publishArgs.push('--provenance')
+  run('npm', publishArgs, { cwd: pkgDir, env: process.env })
   console.log('\nnpm 发布完成。')
 }
 
