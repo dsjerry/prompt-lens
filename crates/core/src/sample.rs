@@ -155,6 +155,10 @@ pub fn build_rows(
     let mut others: Vec<(usize, usize)> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (si, (s, m)) in sessions.iter().zip(metrics).enumerate() {
+        // 纯聊天会话（整段没有任何工具调用）不产生可标注的编码返工
+        if !m.turns.iter().any(|t| t.tool_calls > 0) {
+            continue;
+        }
         for (ti, tm) in m.turns.iter().enumerate() {
             if ti >= s.turns.len() {
                 continue;
@@ -300,6 +304,9 @@ mod tests {
         for (i, p) in prompts.iter().enumerate() {
             let mut t = Turn::new(i);
             t.user_prompt = p.to_string();
+            if i == 0 {
+                t.tool_calls.push(ToolCall { name: "bash".to_string(), status: ToolStatus::Success, duration_ms: None, error_detail: None });
+            }
             s.turns.push(t);
         }
         s
