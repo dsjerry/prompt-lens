@@ -34,6 +34,37 @@ pub struct SampleRow {
 
 pub const CSV_HEADER: &str = "id,source,project,session_started,turn_index,stratum,rule_rework,rule_attribution,rule_confidence,rule_signals,prev_user_prompt,user_prompt,assistant_excerpt,prev_tools,tools,prev_outcome,label_rework,label_attribution,label_note";
 
+/// 宿主框架注入的伪用户输入（Orca 协作指令、系统提示、prompt-lens 自己的评审 prompt 等）。
+/// 这些不是人类在说话，纳入标注只会制造噪声，抽样时直接跳过。
+const HARNESS_PREFIXES: &[&str] = &[
+    "[Orca",
+    "<orca_context",
+    "[IMPORTANT",
+    "[Conversation context",
+    "[Your SOUL",
+    "[System",
+    "<system",
+    "──── From: ORCA",
+    "You are working inside Orca",
+    "Name this chat from",
+    "[user]",
+    "You are Hermes",
+    "Your name is Hermes",
+    "你是 AI 编码协作评审员",
+    "Orca restarted",
+    "只回复 OK",
+    "test prompt",
+    "你是 AI 编码协作",
+    "<command-message",
+    "──── From:",
+];
+
+/// 是否像框架注入/测试用的伪用户输入
+pub fn is_harness_prompt(s: &str) -> bool {
+    let t = s.trim_start();
+    t.is_empty() || HARNESS_PREFIXES.iter().any(|p| t.starts_with(p))
+}
+
 fn lcg_next(state: &mut u64) -> usize {
     *state = state
         .wrapping_mul(6364136223846793005)
@@ -88,9 +119,19 @@ pub fn build_rows(
 ) -> Vec<SampleRow> {
     let mut rework: Vec<(usize, usize)> = Vec::new();
     let mut others: Vec<(usize, usize)> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (si, (s, m)) in sessions.iter().zip(metrics).enumerate() {
         for (ti, tm) in m.turns.iter().enumerate() {
             if ti >= s.turns.len() {
+                continue;
+            }
+            let prompt = &s.turns[ti].user_prompt;
+            if is_harness_prompt(prompt) {
+                continue;
+            }
+            // 同一句话反复出现（重试、广播）只留一条
+            let key: String = text::one_line(prompt).chars().take(120).collect();
+            if !seen.insert(key) {
                 continue;
             }
             if tm.is_rework {
@@ -259,6 +300,24 @@ mod tests {
         assert!(csv.contains("yes"));
         // 路径脱敏
         assert!(!csv.contains("/Users/me"));
+    }
+
+    #[test]
+    fn skips_harness_prompts_and_duplicates() {
+        assert!(is_harness_prompt("[Orca: you are in your first run"));
+        assert!(is_harness_prompt("  <orca_context>Hermes is the user's Orca bot"));
+        assert!(is_harness_prompt("你是 AI 编码协作评审员。下面是..."));
+        assert!(!is_harness_prompt("帮我把导出按钮改成红色"));
+
+        let mut sessions = vec![mk_session(
+            "s1",
+            &["[Orca: you are in your first run", "帮我把导出按钮改成红色", "帮我把导出按钮改成红色", "再加个搜索框"],
+        )];
+        let m = metrics::analyze(&mut sessions);
+        let rows = build_rows(&sessions, &m, 10, 1);
+        let mut prompts: Vec<_> = rows.iter().map(|r| r.user_prompt.clone()).collect();
+        prompts.sort();
+        assert_eq!(prompts, vec!["再加个搜索框", "帮我把导出按钮改成红色"]);
     }
 
     #[test]

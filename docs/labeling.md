@@ -15,12 +15,13 @@ prompt-lens sample --source claude-code,codex --since 30d --n 120 --seed 7 --out
 - 同一 `--seed` 输出稳定，可复查、可分批累加。
 - 输出与报告一致：路径已脱敏（`/Users/<name>/x` → `~/x`），长文本截断到固定长度。
 - `stratum=rework` 是规则判定的疑似返工轮（全量保留）；`stratum=random` 是随机抽的非返工轮，用来估漏检。
+- 自动跳过宿主框架注入的伪用户输入（`[Orca...`、`<orca_context>`、`[IMPORTANT...`、`[Conversation context...`、`──── From:`、prompt-lens 自己的评审 prompt 等）以及重复语句——这些不是人类输入，混进来只会把规则误报洗成「正确」。
 
 ## 2. 需要人工填的列
 
 | 列 | 取值 | 说明 |
 |---|---|---|
-| `label_rework` | `yes` / `no` | 这一轮是不是返工（用户对上一轮结果不满意，重述/纠正/换说法要求重做，或上一轮出错后重新发起） |
+| `label_rework` | `yes` / `no` | 这一轮是否属于「需要解释用户为什么又说了一遍」的轮次：对上一轮结果不满意、纠错重述、上一轮出错后重新发起，或在上一轮基础上追加/变更需求。寒暄、确认、回答追问、新任务、纯提问、执行命令（commit/push 等）记 `no` |
 | `label_attribution` | `unclear_prompt` / `model_misread` / `tool_failure` / `scope_change` / `none` | 返工的**主要原因**；`label_rework=no` 时留空或填 `none` |
 | `label_note` | 自由文本 | 拿不准时的理由，便于复核 |
 
@@ -34,7 +35,7 @@ prompt-lens sample --source claude-code,codex --since 30d --n 120 --seed 7 --out
 按下面顺序判断，命中即停：
 
 1. **`tool_failure`**：上一轮以报错结束，或上一轮工具调用有失败（尤其是半数以上失败），本轮重新发起本质是在绕过环境/工具问题。
-2. **`scope_change`**：用户没有被上一轮结果激怒/否定，而是主动追加或改变需求（「再加一个…」「换成…」）——这是正常迭代，不算质量问题。
+2. **`scope_change`**：用户没有否定上一轮结果，而是主动追加或改变需求（「再加一个…」「换成…」）——正常迭代，不算质量问题，但仍计入返工候选以便与规则的四类对齐。
 3. **`model_misread`**：上一轮指令已经写清了目标、约束、验收条件或给了路径/代码，模型仍然做偏、漏做或违反约束。
 4. **`unclear_prompt`**：上一轮指令太短/缺约束/缺验收条件/没说不要动什么，导致模型只能猜，用户本轮补充或纠正。
 5. **`none`**：确认是返工但证据不足以归入以上四类。
@@ -45,7 +46,17 @@ prompt-lens sample --source claude-code,codex --since 30d --n 120 --seed 7 --out
 - 用户发火/寒暄/「继续」不算返工。
 - 拿不准 → 先填最像的一类，并在 `label_note` 写明另一种可能。
 
-## 4. 评估
+## 4. 懒人流程：LLM 预标注 + 人工抽检
+
+不想从零手标时，可以先让模型预标注再人工复核：
+
+1. 把 CSV 交给任意可用的 LLM（或让 Hermes 代做），要求它只依据 `prev_*` / `user_prompt` / `assistant_excerpt` / `prev_outcome` 填 `label_rework`、`label_attribution`，并把理由写进 `label_note`（前缀 `LLM预标注(待复核):`）。
+2. 人工只做三件事：逐条扫一遍 `label_rework=yes` 的行；改掉不同意的地方；随机抽 10% 的 `no` 行复核。
+3. 复核完把 `label_note` 里的「待复核」标记去掉，再跑评估。
+
+README 引用准确率时必须写明是「LLM 预标注 + 人工抽检 N 行」，不要把未经人工确认的模型标签说成人工标注。
+
+## 5. 评估
 
 ```bash
 python3 scripts/eval-labels.py prompt-lens-labels.csv
@@ -58,7 +69,7 @@ python3 scripts/eval-labels.py prompt-lens-labels.csv --json
 
 未标注完也可以运行，只统计已标注行并显示进度。样本 < 50 行时数字只作方向参考。
 
-## 5. 维护约定
+## 6. 维护约定
 
 - 标注集保存到仓库外或 `datasets/`（不入库原始会话文本，避免泄露；如需入库只放脱敏后的 `id` + 标签）。
 - 每次改归因规则后，重跑评估并在 PR 描述里贴前后对比。
