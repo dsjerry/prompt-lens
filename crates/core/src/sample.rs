@@ -59,10 +59,44 @@ const HARNESS_PREFIXES: &[&str] = &[
     "──── From:",
 ];
 
-/// 是否像框架注入/测试用的伪用户输入
+/// 出现在任意位置的 Orca / 宿主标记（前缀过滤漏掉的英文与符号形态）
+const HARNESS_MARKERS: &[&str] = &[
+    "[Bot:",
+    "orca_session_id",
+    "Orca session ID",
+    "orca orchestration",
+    "/orchestration",
+    "<orca_context",
+    "orca_context",
+    "STRUCTWORKER",
+    "worker_done",
+    "coordinator's Orca",
+    "Orca restarted",
+    "Your task ID",
+    "──── From",
+    "[Orca",
+    "[IMPORTANT",
+    "[Conversation context",
+];
+
+/// 少于这个字数（压成单行后）视为寒暄/确认/短语令，不进入标注集
+const MIN_PROMPT_CHARS: usize = 10;
+
+/// 是否像框架注入/测试用的伪用户输入：前缀标记、任意位置的 Orca 标记、或斜杠命令
 pub fn is_harness_prompt(s: &str) -> bool {
     let t = s.trim_start();
-    t.is_empty() || HARNESS_PREFIXES.iter().any(|p| t.starts_with(p))
+    if t.is_empty() || t.starts_with('/') {
+        return true;
+    }
+    if HARNESS_PREFIXES.iter().any(|p| t.starts_with(p)) {
+        return true;
+    }
+    HARNESS_MARKERS.iter().any(|m| s.contains(m))
+}
+
+/// 是否是有信息量的人类输入（排除「hi」「在吗」「可以」「好的，开始」这类）
+pub fn is_substantive_prompt(s: &str) -> bool {
+    text::one_line(s).chars().count() >= MIN_PROMPT_CHARS
 }
 
 fn lcg_next(state: &mut u64) -> usize {
@@ -126,7 +160,7 @@ pub fn build_rows(
                 continue;
             }
             let prompt = &s.turns[ti].user_prompt;
-            if is_harness_prompt(prompt) {
+            if is_harness_prompt(prompt) || !is_substantive_prompt(prompt) {
                 continue;
             }
             // 同一句话反复出现（重试、广播）只留一条
@@ -278,7 +312,7 @@ mod tests {
                 "s1",
                 &["写一个按钮", "不对，改一下 <b>颜色</b>", "再改一次", "继续"],
             ),
-            mk_session("s2", &["加导出", "加导入"]),
+            mk_session("s2", &["加一个导出功能到设置页面", "加一个导入功能到设置页面"]),
         ];
         let m = metrics::analyze(&mut sessions);
         let rows = build_rows(&sessions, &m, 2, 42);
@@ -309,15 +343,28 @@ mod tests {
         assert!(is_harness_prompt("你是 AI 编码协作评审员。下面是..."));
         assert!(!is_harness_prompt("帮我把导出按钮改成红色"));
 
+        assert!(is_harness_prompt("/orchestration 创建一个子分支"));
+        assert!(is_harness_prompt("帮我看下 [Bot: Hermes](bot:123) 的状态"));
+        assert!(!is_substantive_prompt("hi"));
+        assert!(!is_substantive_prompt("好的，开始"));
+        assert!(is_substantive_prompt("帮我把导出按钮改成红色"));
+
         let mut sessions = vec![mk_session(
             "s1",
-            &["[Orca: you are in your first run", "帮我把导出按钮改成红色", "帮我把导出按钮改成红色", "再加个搜索框"],
+            &[
+                "[Orca: you are in your first run",
+                "帮我把导出按钮改成红色",
+                "帮我把导出按钮改成红色",
+                "再加一个搜索框方便查找曲谱",
+                "hi",
+                "可以",
+            ],
         )];
         let m = metrics::analyze(&mut sessions);
         let rows = build_rows(&sessions, &m, 10, 1);
         let mut prompts: Vec<_> = rows.iter().map(|r| r.user_prompt.clone()).collect();
         prompts.sort();
-        assert_eq!(prompts, vec!["再加个搜索框", "帮我把导出按钮改成红色"]);
+        assert_eq!(prompts, vec!["再加一个搜索框方便查找曲谱", "帮我把导出按钮改成红色"]);
     }
 
     #[test]

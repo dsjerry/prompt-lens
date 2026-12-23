@@ -15,7 +15,7 @@ prompt-lens sample --source claude-code,codex --since 30d --n 120 --seed 7 --out
 - 同一 `--seed` 输出稳定，可复查、可分批累加。
 - 输出与报告一致：路径已脱敏（`/Users/<name>/x` → `~/x`），长文本截断到固定长度。
 - `stratum=rework` 是规则判定的疑似返工轮（全量保留）；`stratum=random` 是随机抽的非返工轮，用来估漏检。
-- 自动跳过宿主框架注入的伪用户输入（`[Orca...`、`<orca_context>`、`[IMPORTANT...`、`[Conversation context...`、`──── From:`、prompt-lens 自己的评审 prompt 等）以及重复语句——这些不是人类输入，混进来只会把规则误报洗成「正确」。
+- 自动跳过三类非标注目标：① 宿主框架注入的伪用户输入——前缀（`[Orca...`、`<orca_context>`、`──── From:`、`[IMPORTANT...`、`你是 AI 编码协作...`）或任意位置出现 Orca 标记（`[Bot:`、`orca_session_id`、`Orca session ID`、`STRUCTWORKER`、`worker_done`、`──── From` 等）、以 `/` 开头的斜杠命令；② 少于 10 字的寒暄/确认/短语令（`hi`、`在吗`、`可以`、`好的，开始`、`关闭PR` 等）；③ 重复语句。注意：**不能按「含英文或符号」一刀切**——粘贴报错日志、组件代码、依赖命令都是真实用户输入。
 
 ## 2. 需要人工填的列
 
