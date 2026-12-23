@@ -405,7 +405,23 @@ fn cmd_sample(args: SampleArgs) -> Result<()> {
         no_redact: args.no_redact,
     };
     let sr = run_scan(&scan)?;
-    let rows = prompt_lens_core::sample::build_rows(&sr.sessions, &sr.metrics, args.n, args.seed);
+    // --since 在适配器层按文件 mtime 过滤（长期存活的会话文件 mtime 很新）；
+    // 抽样还要按会话开始时间过滤一次，避免把上手期的老会话混进来。
+    let since_ms = parse_since(&args.since)?;
+    let keep: Vec<usize> = sr
+        .sessions
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| match (since_ms, s.started_at) {
+            (Some(cut), Some(st)) => st >= cut,
+            (Some(_), None) => false,
+            _ => true,
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let sessions: Vec<Session> = keep.iter().map(|&i| sr.sessions[i].clone()).collect();
+    let metrics: Vec<SessionMetrics> = keep.iter().map(|&i| sr.metrics[i].clone()).collect();
+    let rows = prompt_lens_core::sample::build_rows(&sessions, &metrics, args.n, args.seed);
     let csv = prompt_lens_core::sample::to_csv(&rows);
     std::fs::write(&args.out, csv).with_context(|| format!("写入 {} 失败", args.out))?;
     let rework = rows.iter().filter(|r| r.stratum == "rework").count();

@@ -1,0 +1,688 @@
+{
+  "name": "wanli-trail 3D 效果连续返工（2026-11-06，Orca 早期会话）",
+  "note": "真实会话节选（已脱敏/截断）；turn 1-4 为同一场事故的连续轮次。期望规则把它们检出为返工并给出合理归因；当前规则检出 0/4，等改 is_rework/attribution 后启用测试。",
+  "origin": {
+    "session_id": "session-c00fe2ab-564b-4cab-9f9e-324632ac9bb4",
+    "source": "dsh",
+    "project": "wanli-trail"
+  },
+  "turns": [
+    {
+      "user_prompt": "3D 地形的时候，左上角这个面板是否可以使用下面这种风格？（如果遇到网络问题，可以使用7890端口） # Integrate <WovenCloth /> from ThreeUI using its exact source You are working in an existing application. Implement this component from the exact source linked or included below. Do not recreate it from the preview, screenshot, description, or filename. Component: `WovenCloth` Variant: **Woven Cloth** (`woven-cloth`) Runtime: Three.js r160 Source revision: `SHA-256 9bfd56ef7579` Reference brief: The packaged Neuform export, untouched: an ivory banner with a crimson hem and the Woven Cloth wordmark printed into the weave, pinned along its top edge. ## Current configured usage ```tsx import { WovenCloth } from \"@designcodeio/threeui\"; import \"@designcodeio/threeui/style.css\"; export function Scene() { return ( <div className=\"shader-frame\"> <WovenCloth hue={0} saturation={1.00} brightness={1.00} /> </div> ); } ``` ## Exact implementation source Complete registered source bundle: […",
+      "assistant_text": "I'll start by reading the attached screenshot and checking the project, then fetch the exact source bundle. Now let me fetch the exact source bundle (through the proxy if needed). Got a redirect. Following it with `-L`: Network is flaky. Retrying, and trying the proxy explicitly: Proxy worked. Let me inspect the bundle structure and verify file hashes. Content is in `code`, not `content`. Verifying against declared hashes now: All 7 files fetched and hash-verified. Now reading the compon…",
+      "outcome": "done",
+      "tool_calls": [
+        {
+          "name": "ask_user_question",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "load_workspace_dependencies",
+          "status": "success"
+        },
+        {
+          "name": "read",
+          "status": "success"
+        },
+        {
+          "name": "read",
+          "status": "success"
+        },
+        {
+          "name": "read",
+          "status": "success"
+        },
+        {
+          "name": "read",
+          "status": "success"
+        },
+        {
+          "name": "read",
+          "status": "success"
+        },
+        {
+          "name": "read",
+          "status": "success"
+        },
+        {
+          "name": "read",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "todo_write",
+          "status": "success"
+        },
+        {
+          "name": "todo_write",
+          "status": "success"
+        },
+        {
+          "name": "todo_write",
+          "status": "success"
+        },
+        {
+          "name": "write",
+          "status": "success"
+        },
+        {
+          "name": "write",
+          "status": "success"
+        },
+        {
+          "name": "write",
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "user_prompt": "飘动的幅度有些小导致很难察觉到有这个特性，我需要加大些",
+      "assistant_text": "理解。风摆的幅度现在设为 `0.14deg / skewX 0.18deg`，几乎看不出来。我先测一下当前面板的几何尺寸，才能算出一个既明显、又不会让面板边角离板的旋转量。 我先量化当前摆幅：面板 382×624px，旧幅度下角点只移动 **0.89px**，确实几乎看不见。现在开始加大。 横向可达 11.7px，已经明显；但纵向只有 1.14px，少了“布往下垂”的感觉，并且 skew 会抵消一部分旋转。接下来增大旋转、减少 skew。 接下来我要验证这个幅度在视觉上是否明显，并检查面板下端在摆动时是否会越入时间轴区域。 桌面端有 12.4px 横移，但 `minLeft: 0` 说明摆动时面板左缘会越过视口边。请看画面确认。 在这张中间帧（mid-swing frame）里，面板左缘被裁掉约 2px（左边缘落在视口边缘的起点上）。这是真缺陷：面板默认距离视口左边 14px，0.95deg 的旋转使它的左下角向外甩出。我来加一点左边距作为缓冲。 窄屏约 430px 时，面板 320px 宽、左缘 20px，摆幅 3.4px，修改后应当安全。回归复测： 桌面端最左 7px…",
+      "outcome": "abandoned",
+      "tool_calls": [
+        {
+          "name": "bash",
+          "status": "error"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "user_prompt": "你是没有装库？为什么几乎没有3D效果",
+      "assistant_text": "我不太确定你指的是哪一层“3D 效果”没有出现。我先检查代码，确认问题出在代码层面，还是出在我的验证方式上。 上次提交其实已经成功。现在我来检查 3D 地形本身是否真的渲染出了起伏。",
+      "outcome": "abandoned",
+      "tool_calls": [
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "user_prompt": "我指的是刚才我让你做的效果，我给你发了好多提示词，它是基于 --- npm install @designcodeio/threeui import { WovenCloth } from \"@designcodeio/threeui\"; import { WovenCloth } from \"@designcodeio/threeui\"; import \"@designcodeio/threeui/style.css\"; export function Scene() { return ( <div className=\"shader-frame\"> <WovenCloth hue={0} saturation={1.00} brightness={1.00} /> </div> ); } <!DOCTYPE html> <html lang=\"en\"> <head> <meta charset=\"UTF-8\"> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\"> <title>Lumina Weavers · Kinetic Textiles, Kyoto</title> <script src=\"https://cdn.tailwindcss.com\"></script> <script src=\"https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js\"></script> <script src=\"https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js\"></script> <script src=\"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js\"></script> <script src=\"https://code.iconify…",
+      "assistant_text": "你说得对，我先承认错误：我把一个 Three.js 实时模拟做成了几行简单的 CSS 动画，这不是你要求的做法。 问题出在哪里：我在第一次问你时，问的是“要不要把视觉语言移植到面板上”，而且**给这个选项标了（推荐）**。你选择了它，于是我就沿着这条错误路线走了下去，还用“字标会盖住文字”来论证不该使用源码。但这份 skill 明确写着：**必须用 iframe + `srcDoc` 加载完整源码，不能用近似方案**。“移植风格、用 CSS 模仿”正是它禁止的做法。这个错误的选项是我提出的。 现在我用正确的方式重做。先确认依赖与已存的源码包。 源包完好，7 个文件哈希已校验。现在按 skill 做对：用 iframe + `srcDoc` 原样加载源码，只保留画面，并在宿主侧加一层聚焦适配。 哈希 `9bfd56ef7579…` 与注册源逐字节一致。现在写宿主组件，忠实移植 `NeuformCraftEffects.tsx` 的聚焦适配逻辑。 现在我来删除自己那套错误的 CSS 仿制品，再把组件接入面板。 现在写最少必要的宿主样式：定尺寸、裁切、overflow 控制。…",
+      "outcome": "abandoned",
+      "tool_calls": [
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "edit",
+          "status": "success"
+        },
+        {
+          "name": "write",
+          "status": "success"
+        },
+        {
+          "name": "write",
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "user_prompt": "为什么要用iframe？直接下依赖不行？我刚才也有把依赖的下载方式给你，给你的html代码只是示例，你直接照搬了？而且我的内容已经没了",
+      "assistant_text": "你说得对，我把三件事混在一起了；这是我方法上的错误，不是执行细节：**我直接把示例 HTML 整个塞进面板，连它自己的页面文字也塞了进去，盖掉了你的面板内容。** 具体错在哪： - 我照搬了 `lumina-weavers-cloth.html` 的**整页**。那份 HTML 只是**示例**，用来展示 Three.js 布料怎么实现，而不是内容。它的文字包括“Kinetic textiles, rendered to order.”和“Commission a textile”，这些是 Lumina Weavers 的落地页文案。 - 我的聚焦适配逻辑没有生效：`body[data-threeui-ready] > [data-threeui-role]` 的选择器让残留节点也可见，还把 `<style>` 文本渲染成了画面。你截图里那一大片 `html, body { width: 100% !important...` 就是这段代码。 先确认依赖的真实情况，再动手。 包是真实存在的：`@designcodeio/threeui@1.2.0`，它是 **React** 包…",
+      "outcome": "unknown",
+      "tool_calls": [
+        {
+          "name": "ask_user_question",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "bash",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "read_image",
+          "status": "success"
+        },
+        {
+          "name": "write",
+          "status": "success"
+        },
+        {
+          "name": "write",
+          "status": "success"
+        }
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "turn_index": 1,
+      "is_rework": true,
+      "attribution": "unclear_prompt"
+    },
+    {
+      "turn_index": 2,
+      "is_rework": true,
+      "attribution": "model_misread"
+    },
+    {
+      "turn_index": 3,
+      "is_rework": true,
+      "attribution": "model_misread"
+    },
+    {
+      "turn_index": 4,
+      "is_rework": true,
+      "attribution": "model_misread"
+    }
+  ]
+}

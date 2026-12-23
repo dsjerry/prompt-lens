@@ -99,6 +99,19 @@ pub fn is_substantive_prompt(s: &str) -> bool {
     text::one_line(s).chars().count() >= MIN_PROMPT_CHARS
 }
 
+/// 首次使用引导（onboarding）标记：带这些内容的会话整段跳过——
+/// 那是上手教程期的试错，不代表真实使用模式，混进标注集会把结论带偏。
+const ONBOARDING_MARKERS: &[&str] = &[
+    "you are in your first run",
+    "your first run until your owner",
+    "first run ends Orca stops",
+    "Orca rules update",
+];
+
+pub fn is_onboarding_session(s: &Session) -> bool {
+    s.turns.iter().any(|t| ONBOARDING_MARKERS.iter().any(|m| t.user_prompt.contains(m)))
+}
+
 fn lcg_next(state: &mut u64) -> usize {
     *state = state
         .wrapping_mul(6364136223846793005)
@@ -155,8 +168,8 @@ pub fn build_rows(
     let mut others: Vec<(usize, usize)> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (si, (s, m)) in sessions.iter().zip(metrics).enumerate() {
-        // 纯聊天会话（整段没有任何工具调用）不产生可标注的编码返工
-        if !m.turns.iter().any(|t| t.tool_calls > 0) {
+        // 首次使用引导期 / 纯聊天会话不产生可标注的编码返工
+        if is_onboarding_session(s) || !m.turns.iter().any(|t| t.tool_calls > 0) {
             continue;
         }
         for (ti, tm) in m.turns.iter().enumerate() {
@@ -359,7 +372,7 @@ mod tests {
         let mut sessions = vec![mk_session(
             "s1",
             &[
-                "[Orca: you are in your first run",
+                "/orchestration 创建一个子分支",
                 "帮我把导出按钮改成红色",
                 "帮我把导出按钮改成红色",
                 "再加一个搜索框方便查找曲谱",
@@ -372,6 +385,17 @@ mod tests {
         let mut prompts: Vec<_> = rows.iter().map(|r| r.user_prompt.clone()).collect();
         prompts.sort();
         assert_eq!(prompts, vec!["再加一个搜索框方便查找曲谱", "帮我把导出按钮改成红色"]);
+    }
+
+    #[test]
+    fn skips_onboarding_sessions() {
+        let mut sessions = vec![mk_session(
+            "s1",
+            &["[Orca: you are in your first run until your owner's first message here is handled]", "帮我把导出按钮改成红色"],
+        )];
+        let m = metrics::analyze(&mut sessions);
+        assert!(is_onboarding_session(&sessions[0]));
+        assert!(build_rows(&sessions, &m, 10, 1).is_empty());
     }
 
     #[test]

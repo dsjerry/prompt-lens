@@ -15,7 +15,8 @@ prompt-lens sample --source claude-code,codex --since 30d --n 120 --seed 7 --out
 - 同一 `--seed` 输出稳定，可复查、可分批累加。
 - 输出与报告一致：路径已脱敏（`/Users/<name>/x` → `~/x`），长文本截断到固定长度。
 - `stratum=rework` 是规则判定的疑似返工轮（全量保留）；`stratum=random` 是随机抽的非返工轮，用来估漏检。
-- 自动跳过三类非标注目标：① 宿主框架注入的伪用户输入——前缀（`[Orca...`、`<orca_context>`、`──── From:`、`[IMPORTANT...`、`你是 AI 编码协作...`）或任意位置出现 Orca 标记（`[Bot:`、`orca_session_id`、`Orca session ID`、`STRUCTWORKER`、`worker_done`、`──── From` 等）、以 `/` 开头的斜杠命令；② 少于 10 字的寒暄/确认/短语令（`hi`、`在吗`、`可以`、`好的，开始`、`关闭PR` 等）；③ 重复语句；④ 整段会话没有任何工具调用的纯聊天会话（聊灵感、叙旧、问在不在）整体跳过。注意：**不能按「含英文或符号」一刀切**——粘贴报错日志、组件代码、依赖命令都是真实用户输入。
+- 自动跳过三类非标注目标：① 宿主框架注入的伪用户输入——前缀（`[Orca...`、`<orca_context>`、`──── From:`、`[IMPORTANT...`、`你是 AI 编码协作...`）或任意位置出现 Orca 标记（`[Bot:`、`orca_session_id`、`Orca session ID`、`STRUCTWORKER`、`worker_done`、`──── From` 等）、以 `/` 开头的斜杠命令；② 少于 10 字的寒暄/确认/短语令（`hi`、`在吗`、`可以`、`好的，开始`、`关闭PR` 等）；③ 重复语句；④ 整段会话没有任何工具调用的纯聊天会话（聊灵感、叙旧、问在不在）整体跳过；⑤ 带首次使用引导标记（`you are in your first run`、`Orca rules update` 等）的 onboarding 会话整段跳过。
+- `sample --since` 除了适配器层按文件 mtime 过滤，还会按**会话开始时间**再过滤一次——长期存活的会话文件 mtime 很新，只看 mtime 会把上手期的老会话（例如第一次用 Orca 时的试错）算成「最近 30 天」。注意：**不能按「含英文或符号」一刀切**——粘贴报错日志、组件代码、依赖命令都是真实用户输入。
 
 ## 2. 需要人工填的列
 
@@ -69,7 +70,15 @@ python3 scripts/eval-labels.py prompt-lens-labels.csv --json
 
 未标注完也可以运行，只统计已标注行并显示进度。样本 < 50 行时数字只作方向参考。
 
-## 6. 维护约定
+## 6. Golden 回归用例
+
+真实翻车案例整理在 `crates/core/tests/fixtures/`（如 `wanli_woven_cloth.json`，路径已脱敏、文本截断），并由
+`crates/core/tests/incident_cases.rs` 读取校验。
+
+- 期望标签写在 fixture 的 `expected` 里；当前规则覆盖不到时，对应测试用 `#[ignore]` 标注并写明原因。
+- 改完 `is_rework` / `attribution` 后运行：`cargo test -p prompt-lens-core --test incident_cases -- --ignored`，全绿后去掉 `#[ignore]`。
+
+## 7. 维护约定
 
 - 标注集保存到仓库外或 `datasets/`（不入库原始会话文本，避免泄露；如需入库只放脱敏后的 `id` + 标签）。
 - 每次改归因规则后，重跑评估并在 PR 描述里贴前后对比。
