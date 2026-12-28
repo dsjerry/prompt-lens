@@ -173,7 +173,9 @@ function main() {
   fs.copyFileSync(path.join(ROOT, 'plugins/dsh/client.js'), path.join(pkgDir, 'client.js'))
   replaceInFile(path.join(pkgDir, 'client.js'), [['@local/dsh-prompt-lens', PACKAGE_NAME]])
   fs.copyFileSync(path.join(ROOT, 'plugins/dsh/cordis.patch.yml'), path.join(pkgDir, 'cordis.patch.yml'))
-  replaceInFile(path.join(pkgDir, 'cordis.patch.yml'), [['@local/dsh-prompt-lens', PACKAGE_NAME]])
+  // 注意：统一入口 index.js 有 default 导出（OpenCode 插件），而 Cordis 的 unwrapExports 会优先取 default；
+  // 因此 DSH 必须通过子路径 exports['./dsh'] 加载只有具名导出的 dsh-host.js。
+  replaceInFile(path.join(pkgDir, 'cordis.patch.yml'), [['@local/dsh-prompt-lens', `${PACKAGE_NAME}/dsh`]])
 
   // 4. OpenCode 插件桥接
   fs.copyFileSync(path.join(ROOT, 'plugins/opencode/index.js'), path.join(pkgDir, 'opencode-plugin.js'))
