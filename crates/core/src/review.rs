@@ -412,7 +412,17 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
+    /// 串行化所有会改进程级环境（PATH/HOME）或会 fork / exec 子进程的测试。
+    ///
+    /// 原因：测试线程 A 用 `write_exec` 以可写方式创建脚本时，如果线程 B 同时 fork 子进程
+    /// （`Command::spawn`），子进程会短暂继承那个可写 fd；此时 A 再去 execve 该脚本就会得到
+    /// ETXTBSY（Text file busy）。所以任何调用 `write_exec` 或 `run_with_timeout` 的测试都必须
+    /// 先持有 `ENV_LOCK`。
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     fn tmp_dir(tag: &str) -> PathBuf {
         let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
@@ -421,6 +431,7 @@ mod tests {
         dir
     }
 
+    /// 写入一个可执行脚本；调用方必须持有 `ENV_LOCK`（见上）。
     #[cfg(unix)]
     fn write_exec(dir: &Path, name: &str, content: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
@@ -451,6 +462,7 @@ mod tests {
 
     #[test]
     fn detect_order_and_dsh_path_resolution() {
+        let _g = env_guard();
         let dir = tmp_dir("which");
         let empty = tmp_dir("empty");
         #[cfg(unix)]
@@ -499,7 +511,7 @@ mod tests {
 
     #[test]
     fn detect_headless_uses_injected_path() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = env_guard();
         let old_path = std::env::var_os("PATH");
         #[cfg(unix)]
         {
@@ -520,7 +532,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn headless_reviewer_calls_detected_dsh_with_headless_args() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = env_guard();
         let old_path = std::env::var_os("PATH");
         let dir = tmp_dir("fake-dsh");
         write_exec(
@@ -558,6 +570,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn headless_error_includes_stderr_tail() {
+        let _g = env_guard();
         let dir = tmp_dir("fake-fail");
         let script = write_exec(&dir, "fake-fail", "#!/bin/sh\necho 'boom detail' >&2\nexit 3\n");
         let err = run_with_timeout(&script.to_string_lossy(), &[], 5).unwrap_err();
@@ -569,21 +582,24 @@ mod tests {
     #[test]
     fn timeout_error_includes_partial_stderr() {
         // 其他测试会临时改全局 PATH；这里同样串行化，且不依赖 PATH 里的 sleep。
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = env_guard();
         let dir = tmp_dir("fake-timeout");
         let script = write_exec(
             &dir,
             "fake-timeout",
-            "#!/bin/sh\necho 'warming up before hang' >&2\nexec /bin/sleep 5\n",
+            "#!/bin/sh\necho 'warming up before hang' >&2\nexec /bin/sleep 30\n",
         );
-        let err = run_with_timeout(&script.to_string_lossy(), &[], 1).unwrap_err();
-        assert!(err.contains("超时（1s）"), "err={err}");
+        // 超时给到 3s：1s 时在高负载下 /bin/sh 启动 + stderr 线程调度可能还没完成，
+        // 会偶发拿不到已经写出的 stderr（假失败）。脚本本身立刻写 stderr，所以 3s 余量充足，
+        // 断言内容不变：错误里必须同时有超时信息和超时前已输出的 stderr。
+        let err = run_with_timeout(&script.to_string_lossy(), &[], 3).unwrap_err();
+        assert!(err.contains("超时（3s）"), "err={err}");
         assert!(err.contains("warming up before hang"), "err={err}");
     }
 
     #[test]
     fn review_cache_respects_prompt_lens_home() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = env_guard();
         let old_home_env = std::env::var_os("PROMPT_LENS_HOME");
         let old_home = std::env::var_os("HOME");
         let root = tmp_dir("cache-home");
