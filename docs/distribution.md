@@ -1,6 +1,8 @@
 # 分发与安装方案
 
 > 状态（2026-12-22）：**GitHub Releases 预编译包由 `.github/workflows/release.yml` 在 `v*` tag 时构建**（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64）；**npm 统一单包 `@dsjerry/prompt-lens@0.1.1` 已通过 GitHub Actions Trusted Publishing（OIDC）发布**（带 provenance、README，内含 CLI + 5 个平台二进制 + DSH/OpenCode 插件）；`0.1.0` 旧多包版本待清理（需 2FA 会话）；**Homebrew tap 尚未发布**。
+>
+> 当前仓库版本为 `0.1.2`（尚未打 tag / 发布）：包含 DSH 0.4.0-rc.1 兼容修复与统一版本号 bump。
 
 ## 1. 当前可用：npm 与 GitHub Releases 预编译包
 
