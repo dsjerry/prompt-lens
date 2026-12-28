@@ -48,6 +48,8 @@ opencode plugin add @dsjerry/prompt-lens
   plugin --profile desktop add @dsjerry/prompt-lens
 ```
 
+The DSH plugin declares `engines.dsh: >=0.3.0-rc.2 <0.5.0` (DSH 0.3.0-rc.2 through 0.4.x) and is verified on DSH 0.4.0-rc.1.
+
 Plugins write per-turn summaries to `~/.prompt-lens/inbox/` (override with `PROMPT_LENS_HOME`); `prompt-lens suggest` reads the latest event.
 
 ## Privacy

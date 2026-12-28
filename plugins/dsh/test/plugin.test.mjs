@@ -13,6 +13,20 @@ test('parseArgs 识别子命令与选项', () => {
   assert.equal(parseArgs('--since 30d').sub, '')
 })
 
+test('包清单声明兼容 DSH 0.3.0-rc.2 ~ 0.4.x（含 0.4.0-rc.1）', () => {
+  const pluginPkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const npmPkg = JSON.parse(fs.readFileSync(new URL('../../../npm/cli/package.json', import.meta.url), 'utf8'))
+  assert.equal(pluginPkg.engines.dsh, '>=0.3.0-rc.2 <0.5.0')
+  assert.equal(npmPkg.engines.dsh, pluginPkg.engines.dsh)
+  assert.deepEqual(pluginPkg.dsh.client.inject, [
+    '@deepseek-ai/dsh-client-ui-chat',
+    '@deepseek-ai/dsh-client-ui-primitives',
+  ])
+  assert.equal(pluginPkg.dsh.client.platform, 'web')
+  assert.equal(pluginPkg.dsh.bundle.patch, './cordis.patch.yml')
+  assert.equal(npmPkg.dsh.bundle.patch, './cordis.patch.yml')
+})
+
 test('parseReportJson 容忍前后多余文字', () => {
   assert.deepEqual(parseReportJson('噪声 {"summary":{"turns":1}} 尾巴'), { summary: { turns: 1 } })
   assert.equal(parseReportJson('not json'), null)
@@ -63,8 +77,12 @@ test('apply 在 commands 服务出现时注册 /prompt-lens', async () => {
   m.apply(ctx, {})
   assert.equal(registered.length, 1)
   assert.equal(registered[0].name, 'prompt-lens')
-  const result = await registered[0].handler({ rawInput: '', signal: { aborted: true } })
+  assert.equal(typeof registered[0].description, 'string')
+  assert.match(registered[0].input.hint, /here\|all\|review/)
+  // DSH 0.4 的 CommandInvocation：{ commandId, agent, rawInput, attachments, signal }
+  const result = await registered[0].handler({ commandId: 'cmd-1', agent: {}, rawInput: '', attachments: [], signal: { aborted: true } })
   assert.equal(result.kind, 'error')
+  assert.equal(result.text, 'Cancelled.')
 })
 
 test('here 能从 agent.session.header.cwd 这类嵌套结构里找到项目目录', async () => {
@@ -354,6 +372,94 @@ test('真实 DSH 0.3.0-rc.4 事件形状：只取 source.kind=user，忽略上�
   const third = m.extractTurnRecord(session, events[events.length - 1])
   assert.equal(third.turn, 3)
   assert.equal(third.userPrompt, 'legacy prompt')
+})
+
+test('真实 DSH 0.4.0-rc.1 事件形状：source.kind 过滤与 turn/end 折叠仍兼容', async () => {
+  const m = await import('../index.js')
+  // 字段形状依据本机 DSH 0.4.0-rc.1 实际会话日志与 dsh-session 类型声明核对；内容为自造脱敏样例
+  const header = {
+    type: 'session',
+    version: 4,
+    id: 'session-00000000-0000-4000-8000-000000000002',
+    createdAt: 1798119072504,
+    cwd: '/Users/dsjerry/Work/dsh-040-demo',
+    isSeeded: false,
+    delegationDepth: 0,
+    agentPreset: 'standard',
+  }
+  const events = [
+    { type: 'turn/start', seq: 11, time: 1798119072504, data: { turn: 1 } },
+    {
+      type: 'user/message', seq: 16, time: 1798119072516, surfaceOp: 'append',
+      data: {
+        content: [{ type: 'text', text: 'The user changed the approval policy' }],
+        source: { kind: 'user-approval' }, role: 'user', id: 'm1',
+      },
+    },
+    {
+      type: 'user/message', seq: 17, time: 1798119072517, surfaceOp: 'append',
+      data: {
+        content: [{ type: 'text', text: '在 /Users/dsjerry/Work/dsh-040-demo 里修复构建' }],
+        source: { kind: 'user', rpcId: 'rpc-1', clientTimeZone: 'Asia/Shanghai' }, role: 'user', id: 'm2',
+      },
+    },
+    {
+      type: 'user/message', seq: 18, time: 1798119072517, surfaceOp: 'append',
+      data: {
+        content: [{ type: 'text', text: '<system-reminder>runtime context</system-reminder>' }],
+        source: { kind: 'runtime-context', form: 'snapshot', sections: [] }, role: 'user', id: 'm3',
+      },
+    },
+    {
+      type: 'assistant/message', seq: 28, time: 1798119074458, surfaceOp: 'append',
+      data: {
+        turn: 1,
+        step: 1,
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'reasoning', text: 'thinking' },
+            { type: 'text', text: '已修复构建。' },
+            { type: 'tool-call', id: 'call_1', name: 'bash', arguments: '{}' },
+          ],
+          source: { kind: 'model', provider: 'demo', model: 'demo-model' },
+          id: 'a1',
+        },
+        stream: [],
+      },
+    },
+    { type: 'tool/call', seq: 29, time: 1798119074460, data: { turn: 1, step: 1, callId: 'call_1', name: 'bash', arguments: '{}' } },
+    {
+      type: 'tool/result', seq: 34, time: 1798119074669, surfaceOp: 'append',
+      data: {
+        turn: 1,
+        step: 1,
+        message: {
+          role: 'tool',
+          source: { kind: 'tool', callId: 'call_1' },
+          toolCallId: 'call_1',
+          content: [{ type: 'text', text: 'boom' }],
+          isError: true,
+          id: 'tr1',
+        },
+        error: { name: 'ToolError', code: 'EXIT_1', reason: 'command failed' },
+      },
+    },
+    { type: 'step/end', seq: 35, time: 1798119074669, data: { turn: 1, step: 1 } },
+    { type: 'turn/end', seq: 135, time: 1798119152377, data: { turn: 1, reason: { kind: 'completed' } } },
+  ]
+  const session = { id: header.id, header, snapshotEvents: () => events }
+  const record = m.extractTurnRecord(session, events[events.length - 1])
+  assert.equal(record.sessionId, header.id)
+  assert.equal(record.project, 'dsh-040-demo')
+  assert.equal(record.cwd, header.cwd)
+  assert.equal(record.turn, 1)
+  assert.equal(record.userPrompt, '在 ~/Work/dsh-040-demo 里修复构建')
+  assert.equal(record.assistantText, '已修复构建。')
+  assert.equal(record.toolCalls, 1)
+  assert.equal(record.toolErrors, 1)
+  assert.equal(record.durationMs, 1798119152377 - 1798119072504)
+  assert.equal(record.ts, 1798119152377)
 })
 
 test('realtime=false 不注册监听也不写 inbox；宿主没有事件 API 时安静跳过', async (t) => {

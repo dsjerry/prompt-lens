@@ -228,7 +228,7 @@ prompt-lens suggest --json
 
 ### DSH 插件（`plugins/dsh`）
 
-先确保 `prompt-lens` 在 PATH 中（`npm install -g @dsjerry/prompt-lens` 或 Release 包；也可在 profile config 里配 `bin` 绝对路径），**完全退出 DSH** 后注册 npm 包：
+兼容 DSH 0.3.0-rc.2 ~ 0.4.x（`engines.dsh: >=0.3.0-rc.2 <0.5.0`，0.4.0-rc.1 已实测安装、启动与 `/prompt-lens` 命令注册）。先确保 `prompt-lens` 在 PATH 中（`npm install -g @dsjerry/prompt-lens` 或 Release 包；也可在 profile config 里配 `bin` 绝对路径），**完全退出 DSH** 后注册 npm 包：
 
 ```bash
 # macOS；其他系统把命令换成你的 dsh 可执行文件

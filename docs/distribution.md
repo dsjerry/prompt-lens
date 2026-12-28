@@ -1,6 +1,8 @@
 # 分发与安装方案
 
 > 状态（2026-12-22）：**GitHub Releases 预编译包由 `.github/workflows/release.yml` 在 `v*` tag 时构建**（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64）；**npm 统一单包 `@dsjerry/prompt-lens@0.1.1` 已通过 GitHub Actions Trusted Publishing（OIDC）发布**（带 provenance、README，内含 CLI + 5 个平台二进制 + DSH/OpenCode 插件）；`0.1.0` 旧多包版本待清理（需 2FA 会话）；**Homebrew tap 尚未发布**。
+>
+> 当前仓库版本为 `0.1.2`（尚未打 tag / 发布）：包含 DSH 0.4.0-rc.1 兼容修复与统一版本号 bump。
 
 ## 1. 当前可用：npm 与 GitHub Releases 预编译包
 
@@ -104,6 +106,8 @@ dsh plugin --profile desktop add @dsjerry/prompt-lens     # DSH 插件（macOS �
 ## 4. DSH 插件安装与 PATH 检测
 
 插件本身不含分析逻辑，只调用 `prompt-lens`。因此安装分两步：**CLI 可用** + **插件被 DSH 加载**。
+
+兼容性：`plugins/dsh/package.json` 与 `npm/cli/package.json` 的 `engines.dsh` 均为 `>=0.3.0-rc.2 <0.5.0`，覆盖 DSH 0.3.0-rc.2 ~ 0.4.x。已在本机 DSH 0.4.0-rc.1 上用隔离 `DSH_HOME` 实测 `link:` 安装、`--dump-config`、真实启动并确认 `/prompt-lens` 命令注册与客户端 bundle 组合；桌面 GUI 卡片视觉与复制按钮仍需重启后人工确认。
 
 ### npm 安装（已验证）
 

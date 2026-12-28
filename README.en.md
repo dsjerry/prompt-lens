@@ -228,7 +228,7 @@ The data root is `PROMPT_LENS_HOME` when set and non-empty, otherwise `$HOME/.pr
 
 ### DSH plugin (`plugins/dsh`)
 
-Make sure `prompt-lens` is on `PATH` (`npm install -g @dsjerry/prompt-lens` or the release package; or set `bin` to an absolute path in the profile config), then **fully quit DSH** and install the npm package:
+Compatible with DSH 0.3.0-rc.2 through 0.4.x (`engines.dsh: >=0.3.0-rc.2 <0.5.0`; install, startup, and `/prompt-lens` command registration verified on 0.4.0-rc.1). Make sure `prompt-lens` is on `PATH` (`npm install -g @dsjerry/prompt-lens` or the release package; or set `bin` to an absolute path in the profile config), then **fully quit DSH** and install the npm package:
 
 ```bash
 # macOS; on other systems use your own dsh executable
