@@ -71,6 +71,16 @@ window.__ModuleLoader__.load({
     }
     const ERROR_COLOR = 'var(--dsw-alias-state-error-primary, #d14343)'
     const PLAIN_STYLE = { whiteSpace: 'pre-wrap', margin: 0 }
+    // DSH 0.4 的 MarkdownText 要求显式传入 labels（代码围栏与脚注文案）。
+    // 保持同一对象引用，避免 MarkdownText 的流式渲染缓存因每次渲染换身份而失效。
+    const MARKDOWN_LABELS = {
+      code: {
+        copyLabel: '复制',
+        copiedLabel: '已复制',
+        toolbarLabels: { codeLabel: '代码', wrapLabel: '自动换行', unwrapLabel: '不换行' },
+      },
+      footnotes: '脚注',
+    }
 
     // 优先 navigator.clipboard.writeText，失败时退到 execCommand，再不行静默忽略。
     function legacyCopy(value) {
@@ -162,7 +172,7 @@ window.__ModuleLoader__.load({
         if (body) {
           children.push(
             MarkdownText
-              ? jsxRuntime.jsx(MarkdownText, { key: 'body', text: body, variant: 'body' })
+              ? jsxRuntime.jsx(MarkdownText, { key: 'body', text: body, labels: MARKDOWN_LABELS, variant: 'body' })
               : jsxRuntime.jsx('div', { key: 'body', style: PLAIN_STYLE, children: body }),
           )
         }

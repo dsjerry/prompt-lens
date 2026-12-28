@@ -2,6 +2,8 @@
 
 PromptLens 的 DSH 前端（薄壳）。注册 `/prompt-lens` 斜杠命令，调用本机 `prompt-lens` 二进制扫描会话，并把 `--json` 报告渲染成聊天里的摘要；同时监听宿主 `session/event` 的 `turn/end`，把每轮摘要追加到 inbox 供 `prompt-lens suggest` 使用。解析、指标、归因都在 CLI 里，插件不含任何分析逻辑。
 
+兼容 DSH 0.3.0-rc.2 ~ 0.4.x（`package.json` 的 `engines.dsh` 为 `>=0.3.0-rc.2 <0.5.0`）。已在 DSH 0.4.0-rc.1 上实测安装、启动、`/prompt-lens` 命令注册与客户端 bundle 组合；0.3.x 的事件形状与命令/插槽 API 仍被保留兼容。
+
 ## 命令
 
 | 命令 | 作用 |
@@ -22,11 +24,11 @@ PromptLens 的 DSH 前端（薄壳）。注册 `/prompt-lens` 斜杠命令，调
 
 ## 实时接入：turn/end → inbox
 
-`apply(ctx, config)` 会防御式探测宿主的 `session/event` 监听 API（依次尝试 `ctx.on('session/event', ...)`、`ctx.events.on(...)`、`ctx.inject(['events'], ...)`），宿主不提供时安静跳过，不影响命令功能。DSH 0.3.0-rc.4 的宿主实现使用 `ctx.on('session/event', (session, event) => ...)`，事件带有 `{ type, seq, time, data }`，`turn/end` 的 `data` 为 `{ turn, reason }`。
+`apply(ctx, config)` 会防御式探测宿主的 `session/event` 监听 API（依次尝试 `ctx.on('session/event', ...)`、`ctx.events.on(...)`、`ctx.inject(['events'], ...)`），宿主不提供时安静跳过，不影响命令功能。DSH 0.3.0-rc.4 与 0.4.0-rc.1 的宿主实现都使用 `ctx.on('session/event', (session, event) => ...)`，事件带有 `{ type, seq, time, data }`，`turn/end` 的 `data` 为 `{ turn, reason }`。0.4 把 `session.snapshotEvents()` 标为弃用但仍保留读取行为，插件继续使用它并兼容 `session.events` / `session.ownEvents()`。
 
 收到 `turn/end` 时，插件从 `session.snapshotEvents()`（依次兼容 `session.events` / `session.ownEvents()`，并补上当前事件）折叠本轮信息：
 
-- `user/message`（只取 `source.kind === 'user'`；DSH 0.3.0-rc.4 的 time-context / runtime-context / skill-catalog / agent-instructions / tool-jobs / retry / repeat-tool-reminder 等注入消息都忽略；仅缺少 `source.kind` 的旧事件回退兼容）→ `userPrompt`
+- `user/message`（只取 `source.kind === 'user'`；DSH 0.3.0-rc.4 / 0.4.0-rc.1 的 time-context / runtime-context / skill-catalog / agent-instructions / tool-jobs / retry / repeat-tool-reminder / user-approval / ptc-mode 等注入消息都忽略；仅缺少 `source.kind` 的旧事件回退兼容）→ `userPrompt`
 - `assistant/message` 的文本块 → `assistantText`
 - `tool/call` 事件数（没有时退回 assistant 消息里的 `tool-call` 块数）→ `toolCalls`
 - `tool/result` 中 `message.isError === true` 或带 `data.error` 的数量 → `toolErrors`
@@ -50,7 +52,7 @@ DSH 对斜杠命令结果默认用「通用命令卡片」：纯文本、不解�
 所以本插件分两半：
 
 - `index.js`（Host）：跑 `prompt-lens`，输出同时适合纯文本与 markdown 的摘要（「标签：值」、`- ` / `1. ` 列表、空行分块，不用 `**` 和 `| 表格 |`）。
-- `client.js`（浏览器端，经 `package.json` 的 `dsh.client` + `exports["./client"]` 声明，由 dsh-client-modules 加载）：注册 `key: 'prompt-lens'`，把结果渲染成**始终展开**的卡片——小标题行 + 第一行加粗 + 其余交给 DSH 自己的 `MarkdownText`，列表、分段都按 DSH 的样式排版。卡片右上角有「复制」按钮（规则/建议卡片可一键复制）：优先 `navigator.clipboard.writeText` 复制卡片完整结果文本，失败时退到 `document.execCommand('copy')`，再失败静默忽略，不影响其它功能。
+- `client.js`（浏览器端，经 `package.json` 的 `dsh.client` + `exports["./client"]` 声明，由 dsh-client-modules 加载）：注册 `key: 'prompt-lens'`，把结果渲染成**始终展开**的卡片——小标题行 + 第一行加粗 + 其余交给 DSH 自己的 `MarkdownText`，列表、分段都按 DSH 的样式排版。DSH 0.4 的 `MarkdownText` 要求显式传入 `labels`（代码围栏与脚注文案），插件传入固定的中文标签对象并在渲染间复用同一引用。卡片右上角有「复制」按钮（规则/建议卡片可一键复制）：优先 `navigator.clipboard.writeText` 复制卡片完整结果文本，失败时退到 `document.execCommand('copy')`，再失败静默忽略，不影响其它功能。
 
 没有客户端渲染器时（例如远程 Web 端没加载到本插件），自动退回通用纯文本卡片，内容仍然可读（包括 `rules` 返回的片段）。完整表格版报告用 `/prompt-lens open` 在默认应用里看。
 
@@ -113,8 +115,9 @@ Release 包与仓库都包含 `plugins/dsh`（`<pkg>` 为解压包目录或仓�
 cd plugins/dsh && node --test test/plugin.test.mjs test/client.test.mjs
 ```
 
-## 未在真实 DSH 中实测的说明
+## 真实 DSH 实测范围与待人工确认项
 
-- 本插件的命令、客户端卡片、复制按钮和 `turn/end → inbox` 已用 Node 测试（fake ctx / fake CLI / 测试桩）覆盖，但**尚未在重启后的真实 DSH desktop 里人工验证**：需要完全退出并重开 DSH 后确认 `/prompt-lens suggest`、`/prompt-lens rules` 的卡片渲染、复制按钮是否可点、以及真实 `session/event` 写入的 inbox 文件字段是否符合预期。
-- `ctx.on('session/event', ...)` 的签名与 `turn/end` / `user/message` / `assistant/message` / `tool/call` / `tool/result` 字段来自本机 DSH 0.3.0-rc.4 运行时源码探测，并已用隔离 `DSH_HOME` 的真实 headless 运行验证插件加载与 `turn/end` 写入 inbox；桌面 GUI 里的卡片渲染、复制按钮仍待重启 DSH 后人工确认。若宿主版本变化，插件会尽量兜底并安静跳过无法识别的字段。
+- **DSH 0.4.0-rc.1（已验证）**：用隔离 `DSH_HOME` 执行 `dsh plugin --profile test add link:<仓库>/plugins/dsh` 成功（不再报 `engines.dsh` 不兼容）；`--dump-config` 能看到 `prompt-lens-host` 行；真实启动 profile 后，命令注册表可查到 `prompt-lens` 命令且 handler 可被调用；Web profile 启动后浏览器启动图包含 `@local/dsh-prompt-lens` 的 `client.js`，且该 bundle 可正常取回（含适配 0.4 的 `MarkdownText` labels）。
+- **命令、客户端卡片、复制按钮与 `turn/end → inbox`** 已由 Node 测试（fake ctx / fake CLI / 测试桩）覆盖；桌面 GUI 里重启 DSH 后的卡片视觉、复制按钮点击与真实 `session/event` 产生的 inbox 文件仍需人工确认。
+- `ctx.on('session/event', ...)` 的签名与 `turn/end` / `user/message` / `assistant/message` / `tool/call` / `tool/result` 字段已对照 DSH 0.4.0-rc.1 的 `dsh-session` 类型声明和本机真实会话日志核对；0.3.0-rc.4 的事件形状与 `source.kind='user'` 过滤仍保持兼容测试。
 - 真实 `prompt-lens suggest` / `prompt-lens rules` CLI 子命令由并行任务实现；插件按其 JSON 契约调用，当前测试使用假 CLI 验证透传与渲染，未对真实 CLI 输出做过端到端验证。

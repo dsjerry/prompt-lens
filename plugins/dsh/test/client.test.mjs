@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { test } from 'node:test'
 
 // 用桩替代 DSH 渲染端的模块表，验证 client.js 注册的 key 与渲染结构。
@@ -38,7 +39,7 @@ async function loadClient({ withPrimitives = true } = {}) {
     },
   }
   mod.apply(ctx)
-  return { mod, registered }
+  return { definition, mod, registered }
 }
 
 // 在桩元素树里找指定 type 的节点
@@ -66,6 +67,16 @@ test('客户端渲染器注册到 conversation.chat.commandview，key 为 prompt
   assert.equal(registered.options.key, 'prompt-lens')
 })
 
+test('client.js 注册 id 与 package.json 包名一致，满足 DSH 0.4 client-modules 契约', async () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const { definition } = await loadClient()
+  assert.equal(definition.id, pkg.name)
+  assert.equal(pkg.dsh.client.platform, 'web')
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-chat'))
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives'))
+  assert.equal(pkg.exports['./client'], './client.js')
+})
+
 test('结果渲染为展开的富文本卡片：标题 + markdown 正文，不折叠', async () => {
   const { registered } = await loadClient()
   const node = {
@@ -79,6 +90,12 @@ test('结果渲染为展开的富文本卡片：标题 + markdown 正文，不�
   const markdown = find(tree, 'MarkdownText')
   assert.ok(markdown, '正文应交给 MarkdownText 渲染')
   assert.equal(markdown.props.text, '会话 2 · 轮次 14\n\n按项目\n- demo：14 轮 · 返工率 0%\n\n主要问题\n1. 问题 A')
+  // DSH 0.4 的 MarkdownText 要求显式 labels（0.3 也会忽略多余属性）
+  assert.equal(markdown.props.variant, 'body')
+  assert.equal(markdown.props.labels.code.copyLabel, '复制')
+  assert.equal(markdown.props.labels.code.copiedLabel, '已复制')
+  assert.equal(markdown.props.labels.code.toolbarLabels.codeLabel, '代码')
+  assert.equal(markdown.props.labels.footnotes, '脚注')
   assert.ok(texts(tree).includes('PromptLens · 当前项目 demo'), '第一行应作为标题')
 })
 

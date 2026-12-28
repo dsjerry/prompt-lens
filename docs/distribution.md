@@ -105,6 +105,8 @@ dsh plugin --profile desktop add @dsjerry/prompt-lens     # DSH 插件（macOS �
 
 插件本身不含分析逻辑，只调用 `prompt-lens`。因此安装分两步：**CLI 可用** + **插件被 DSH 加载**。
 
+兼容性：`plugins/dsh/package.json` 与 `npm/cli/package.json` 的 `engines.dsh` 均为 `>=0.3.0-rc.2 <0.5.0`，覆盖 DSH 0.3.0-rc.2 ~ 0.4.x。已在本机 DSH 0.4.0-rc.1 上用隔离 `DSH_HOME` 实测 `link:` 安装、`--dump-config`、真实启动并确认 `/prompt-lens` 命令注册与客户端 bundle 组合；桌面 GUI 卡片视觉与复制按钮仍需重启后人工确认。
+
 ### npm 安装（已验证）
 
 **完全退出 DSH** 后执行：
