@@ -12,7 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macos-latest 会路由到容量紧张的 macOS arm64 托管池，经常 15 分钟都拿不到 runner
+        # （The job was not acquired by Runner of type hosted even after multiple attempts）。
+        # 和 release.yml 一样固定到 macos-15-intel，避免 CI 卡在排队阶段。
+        os: [ubuntu-latest, macos-15-intel]
         node: ['22']
     steps:
       - uses: actions/checkout@v4
