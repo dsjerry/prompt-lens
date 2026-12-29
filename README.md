@@ -236,14 +236,14 @@ prompt-lens suggest --json
 ```bash
 # macOS；其他系统把命令换成你的 dsh 可执行文件
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop add @dsjerry/prompt-lens@0.1.4
+  plugin --profile desktop add @dsjerry/prompt-lens@0.1.5
 ```
 
-> 建议安装/更新时指定精确版本（如上面的 `@0.1.4`，可按需替换）。DSH 0.4 的插件管理使用 pnpm 的 `minimumReleaseAge` 发布冷却期：刚发布的新版本在 GUI 自动更新时可能暂不安装或装成旧版本。用命令行安装精确版本时，pnpm 会把它记入 profile 的 `minimumReleaseAgeExclude` 并立即安装；若用 GUI，可等冷却期、按提示先卸载再安装精确版本，或手动在 profile 的 `pnpm-workspace.yaml` 添加：
+> 建议安装/更新时指定精确版本（如上面的 `@0.1.5`，可按需替换）。DSH 0.4 的插件管理使用 pnpm 的 `minimumReleaseAge` 发布冷却期：刚发布的新版本在 GUI 自动更新时可能暂不安装或装成旧版本。用命令行安装精确版本时，pnpm 会把它记入 profile 的 `minimumReleaseAgeExclude` 并立即安装；若用 GUI，可等冷却期、按提示先卸载再安装精确版本，或手动在 profile 的 `pnpm-workspace.yaml` 添加：
 >
 > ```yaml
 > minimumReleaseAgeExclude:
->   - '@dsjerry/prompt-lens@0.1.4'
+>   - '@dsjerry/prompt-lens@0.1.5'
 > ```
 >
 > profile 路径：macOS/Linux `~/.dsh/profiles/desktop/pnpm-workspace.yaml`，Windows `%USERPROFILE%\.dsh\profiles\desktop\pnpm-workspace.yaml`。安装/更新后重启 DSH。

@@ -66,14 +66,14 @@ DSH 对斜杠命令结果默认用「通用命令卡片」：纯文本、不解�
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop add @dsjerry/prompt-lens@0.1.4
+  plugin --profile desktop add @dsjerry/prompt-lens@0.1.5
 ```
 
-> 建议始终用精确版本（如 `@0.1.4`，按需替换）安装/更新。DSH 0.4 的插件管理基于 pnpm，受 `minimumReleaseAge` 发布冷却期影响：刚发布的新版本在 GUI 自动更新时可能暂不安装或装成旧版本。命令行指定精确版本时，pnpm 会把它写入 profile 的 `minimumReleaseAgeExclude` 并立即安装；若用 GUI，可等冷却期、按提示先卸载再安装精确版本，或手动在 profile 的 `pnpm-workspace.yaml` 添加：
+> 建议始终用精确版本（如 `@0.1.5`，按需替换）安装/更新。DSH 0.4 的插件管理基于 pnpm，受 `minimumReleaseAge` 发布冷却期影响：刚发布的新版本在 GUI 自动更新时可能暂不安装或装成旧版本。命令行指定精确版本时，pnpm 会把它写入 profile 的 `minimumReleaseAgeExclude` 并立即安装；若用 GUI，可等冷却期、按提示先卸载再安装精确版本，或手动在 profile 的 `pnpm-workspace.yaml` 添加：
 >
 > ```yaml
 > minimumReleaseAgeExclude:
->   - '@dsjerry/prompt-lens@0.1.4'
+>   - '@dsjerry/prompt-lens@0.1.5'
 > ```
 >
 > profile 路径：macOS/Linux `~/.dsh/profiles/desktop/pnpm-workspace.yaml`，Windows `%USERPROFILE%\.dsh\profiles\desktop\pnpm-workspace.yaml`。安装/更新后需要重启 DSH。

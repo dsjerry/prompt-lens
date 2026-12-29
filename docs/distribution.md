@@ -1,6 +1,6 @@
 # 分发与安装方案
 
-> 状态（2026-12-28）：**GitHub Releases 预编译包由 `.github/workflows/release.yml` 在 `v*` tag 时构建**（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64）；**npm 统一单包 `@dsjerry/prompt-lens@0.1.4` 已通过 GitHub Actions Trusted Publishing（OIDC）发布**（带 provenance、README，内含 CLI + 5 个平台二进制 + DSH/OpenCode 插件）；`0.1.0` 旧多包版本待清理（需 2FA 会话）；**Homebrew tap 尚未发布**。
+> 状态（2026-12-28）：**GitHub Releases 预编译包由 `.github/workflows/release.yml` 在 `v*` tag 时构建**（macOS arm64/x64、Linux x86_64/aarch64、Windows x86_64）；**npm 统一单包 `@dsjerry/prompt-lens@0.1.5` 已通过 GitHub Actions Trusted Publishing（OIDC）发布**（带 provenance、README，内含 CLI + 5 个平台二进制 + DSH/OpenCode 插件）；`0.1.0` 旧多包版本待清理（需 2FA 会话）；**Homebrew tap 尚未发布**。
 >
 > 当前仓库版本为 `0.1.2`（尚未打 tag / 发布）：包含 DSH 0.4.0-rc.1 兼容修复与统一版本号 bump。
 
@@ -87,10 +87,10 @@ prompt-lens scan --source dsh,opencode,claude-code --since 30d
 ```bash
 npm install -g @dsjerry/prompt-lens                       # CLI
 opencode plugin add @dsjerry/prompt-lens                  # OpenCode 插件
-dsh plugin --profile desktop add @dsjerry/prompt-lens@0.1.4  # DSH 插件（建议精确版本；macOS 可用应用内 dsh 路径）
+dsh plugin --profile desktop add @dsjerry/prompt-lens@0.1.5  # DSH 插件（建议精确版本；macOS 可用应用内 dsh 路径）
 ```
 
-**DSH 更新冷却期**：DSH 0.4 的插件管理使用 pnpm 的 `minimumReleaseAge` 供应链安全策略，刚发布的新版本在 GUI 自动更新时可能不会被安装（或装成旧版本）。用命令行指定精确版本（如 `@0.1.4`）时，pnpm 会把该版本记入 profile 的 `minimumReleaseAgeExclude` 并立即安装；若用 GUI，可等待冷却期、按提示卸载后安装精确版本，或手动在 profile 的 `pnpm-workspace.yaml` 添加对应 `@dsjerry/prompt-lens@<version>`。profile 路径：macOS/Linux `~/.dsh/profiles/desktop/pnpm-workspace.yaml`，Windows `%USERPROFILE%\.dsh\profiles\desktop\pnpm-workspace.yaml`。安装/更新后重启 DSH。
+**DSH 更新冷却期**：DSH 0.4 的插件管理使用 pnpm 的 `minimumReleaseAge` 供应链安全策略，刚发布的新版本在 GUI 自动更新时可能不会被安装（或装成旧版本）。用命令行指定精确版本（如 `@0.1.5`）时，pnpm 会把该版本记入 profile 的 `minimumReleaseAgeExclude` 并立即安装；若用 GUI，可等待冷却期、按提示卸载后安装精确版本，或手动在 profile 的 `pnpm-workspace.yaml` 添加对应 `@dsjerry/prompt-lens@<version>`。profile 路径：macOS/Linux `~/.dsh/profiles/desktop/pnpm-workspace.yaml`，Windows `%USERPROFILE%\.dsh\profiles\desktop\pnpm-workspace.yaml`。安装/更新后重启 DSH。
 
 主包名用 `@dsjerry/prompt-lens` 是因为 npm 拒绝未 scoped 的 `prompt-lens`（与已有 `promptlens` 过近）。
 
@@ -117,7 +117,7 @@ dsh plugin --profile desktop add @dsjerry/prompt-lens@0.1.4  # DSH 插件（建�
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop add @dsjerry/prompt-lens@0.1.4
+  plugin --profile desktop add @dsjerry/prompt-lens@0.1.5
 ```
 
 ### 本地 link（已验证，开发 / 离线）
@@ -157,7 +157,7 @@ OpenCode 桥接插件不需要二进制即可写 inbox；`prompt-lens suggest` �
 ## 5. 未实测清单
 
 - Homebrew tap / Formula / bottle：未创建、未发布、未实测。
-- npm 单包 `0.1.4`：已通过 GitHub Actions Trusted Publishing（OIDC）发布，含 provenance 与 README；已实测 `npm install @dsjerry/prompt-lens`（macOS arm64）、`opencode plugin add @dsjerry/prompt-lens` 并在真实 OpenCode 运行中加载插件写入 inbox、`dsh plugin --profile <temp> add @dsjerry/prompt-lens@0.1.3`（DSH 0.4.0-rc.1 下通过 `./dsh` 子路径正常加载、`--dump-config` 插入 `prompt-lens-host`、`resolveBin` 找到包内二进制）。`0.1.2` 因统一入口的 default 导出被 Cordis 误取导致 DSH 导入失败，已在 `0.1.3` 修复；`0.1.4` 补充 DSH 精确版本安装与 `minimumReleaseAge` 冷却期说明。Windows/Linux 的 npm 安装仅由 CI 构建对应平台二进制，未逐平台手工运行 npm 安装。
+- npm 单包 `0.1.5`：已通过 GitHub Actions Trusted Publishing（OIDC）发布，含 provenance 与 README；已实测 `npm install @dsjerry/prompt-lens`（macOS arm64）、`opencode plugin add @dsjerry/prompt-lens` 并在真实 OpenCode 运行中加载插件写入 inbox、`dsh plugin --profile <temp> add @dsjerry/prompt-lens@0.1.3`（DSH 0.4.0-rc.1 下通过 `./dsh` 子路径正常加载、`--dump-config` 插入 `prompt-lens-host`、`resolveBin` 找到包内二进制）。`0.1.2` 因统一入口的 default 导出被 Cordis 误取导致 DSH 导入失败，已在 `0.1.3` 修复；`0.1.5` 补充 DSH 精确版本安装与 `minimumReleaseAge` 冷却期说明。Windows/Linux 的 npm 安装仅由 CI 构建对应平台二进制，未逐平台手工运行 npm 安装。
 - 旧多包清理：`0.1.0` 的 `@dsjerry/prompt-lens` + 7 个分拆包尚未 unpublish；本机 npm token 绕过 2FA 被 403 拒绝，需执行 `npm login --auth-type=web` 后运行 `scripts/cleanup-old-npm-packages.sh` 或在 npmjs.com 手动删除。
 - `dsh plugin add <git 地址>`：npm 与本地 `link:` 已验证；远程 git 安装写法尚未实测。
 - npm 自动发布 workflow job：已改为 OIDC Trusted Publishing（`id-token: write`，无需 `NPM_TOKEN`）；`@dsjerry/prompt-lens` 的 trusted publisher 已配置，`0.1.1` 已走此路径发布并生成 provenance。
