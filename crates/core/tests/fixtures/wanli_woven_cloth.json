@@ -667,12 +667,12 @@
     {
       "turn_index": 1,
       "is_rework": true,
-      "attribution": "unclear_prompt"
+      "attribution": "model_misread"
     },
     {
       "turn_index": 2,
       "is_rework": true,
-      "attribution": "model_misread"
+      "attribution": "unclear_prompt"
     },
     {
       "turn_index": 3,

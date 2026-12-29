@@ -11,17 +11,26 @@ pub fn attribute(turn: &Turn, prev: Option<&Turn>, tm: &TurnMetrics, prev_tm: Op
     }
     let corrections = text::correction_words(&turn.user_prompt);
     let changes = text::change_words(&turn.user_prompt);
+    let pushback = text::pushback_phrases(&turn.user_prompt);
+    let prior_refs = text::prior_ref_words(&turn.user_prompt);
+    // 合并「纠正词 + 质疑/抱怨」作为返工信号（去重）
+    let mut signal: Vec<String> = Vec::new();
+    for w in corrections.iter().chain(pushback.iter()) {
+        if !signal.contains(w) {
+            signal.push(w.clone());
+        }
+    }
 
-    // 1. 用户在改需求：有变更词、没有纠正词
-    if !changes.is_empty() && corrections.is_empty() {
+    // 1. 用户在改需求：有变更词、且没有纠正/质疑信号
+    if !changes.is_empty() && signal.is_empty() {
         return Some(Attribution {
             kind: AttrKind::ScopeChange,
             confidence: 0.8,
-            evidence: vec![format!("本轮含变更词：{}，未含纠正词", changes.join("、"))],
+            evidence: vec![format!("本轮含变更词：{}，未含纠正/质疑信号", changes.join("、"))],
         });
     }
 
-    // 2. 上一轮工具半数失败
+    // 2. 上一轮工具半数失败 / 上一轮以 error 结束
     if let Some(p) = prev_tm {
         if p.tool_calls > 0 && p.tool_errors * 2 >= p.tool_calls {
             return Some(Attribution {
@@ -41,34 +50,59 @@ pub fn attribute(turn: &Turn, prev: Option<&Turn>, tm: &TurnMetrics, prev_tm: Op
         }
     }
 
-    // 3. 上一轮已经给了路径与验收条件，仍被纠正 → 更可能是模型理解偏差
+    // 3. 用户明确指向「此前给过的要求」→ 更可能是模型理解/执行偏差
+    if !prior_refs.is_empty() && prev.is_some() {
+        return Some(Attribution {
+            kind: AttrKind::ModelMisread,
+            confidence: 0.65,
+            evidence: vec![format!("用户指出此前已给过要求：{}", prior_refs.join("、"))],
+        });
+    }
+
+    // 4. 上一轮产出被指出明显坏了/缺了 → 更可能是模型理解偏差（而不是用户没说清）
+    let defects = text::defect_phrases(&turn.user_prompt);
+    if !defects.is_empty() && prev.is_some() {
+        return Some(Attribution {
+            kind: AttrKind::ModelMisread,
+            confidence: 0.55,
+            evidence: vec![format!("上一轮产出被指出缺陷：{}", defects.join("、"))],
+        });
+    }
+
+    // 5. 上一轮已经给了路径与验收条件，仍被纠正/质疑 → 更可能是模型理解偏差
     if let Some(p) = prev_tm {
-        if !corrections.is_empty() && p.has_acceptance && (p.has_path || p.has_code) {
+        if !signal.is_empty() && p.has_acceptance && (p.has_path || p.has_code) {
             return Some(Attribution {
                 kind: AttrKind::ModelMisread,
                 confidence: 0.6,
-                evidence: vec![format!("上一轮已含验收词与路径/代码，本轮仍被纠正：{}", corrections.join("、"))],
+                evidence: vec![format!("上一轮已含验收词与路径/代码，本轮仍有返工信号：{}", signal.join("、"))],
             });
         }
     }
 
-    // 4. 上一轮指令很短或缺验收/路径 → 需求不清
+    // 6. 上一轮指令很短或缺验收/路径 → 需求不清
     if let Some(p) = prev_tm {
         if p.prompt_chars < 50 || (!p.has_acceptance && !p.has_path) {
             let mut ev = vec![format!("上一轮指令 {} 字，验收词={}，路径={}", p.prompt_chars, p.has_acceptance, p.has_path)];
-            if let Some(c) = corrections.first() {
-                ev.push(format!("本轮纠正词：{c}"));
+            if let Some(c) = signal.first() {
+                ev.push(format!("本轮返工信号：{c}"));
             }
             return Some(Attribution { kind: AttrKind::UnclearPrompt, confidence: 0.6, evidence: ev });
         }
     }
 
-    // 5. 兜底
-    let kind = if corrections.is_empty() { AttrKind::None } else if prev_tm.map(|p| p.has_acceptance).unwrap_or(false) { AttrKind::ModelMisread } else { AttrKind::UnclearPrompt };
+    // 7. 兜底
+    let kind = if signal.is_empty() {
+        AttrKind::None
+    } else if prev_tm.map(|p| p.has_acceptance).unwrap_or(false) {
+        AttrKind::ModelMisread
+    } else {
+        AttrKind::UnclearPrompt
+    };
     let confidence = if kind == AttrKind::None { 0.3 } else { 0.4 };
     let mut ev = Vec::new();
-    if !corrections.is_empty() {
-        ev.push(format!("纠正词：{}", corrections.join("、")));
+    if !signal.is_empty() {
+        ev.push(format!("返工信号：{}", signal.join("、")));
     }
     if ev.is_empty() {
         ev.push("仅凭上一轮状态判定为疑似返工，证据不足".to_string());

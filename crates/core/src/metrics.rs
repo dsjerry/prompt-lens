@@ -104,12 +104,20 @@ pub fn is_rework(turn: &Turn, prev: Option<&Turn>) -> (bool, Vec<String>) {
     let mut evidence = Vec::new();
     let chars = turn.user_prompt.chars().count();
     let corrections = text::correction_words(&turn.user_prompt);
+    let pushback = text::pushback_phrases(&turn.user_prompt);
+    let prior_refs = text::prior_ref_words(&turn.user_prompt);
     // 寒暄 / "继续" 不算返工
     if text::is_greeting(&turn.user_prompt) {
         return (false, evidence);
     }
     if prev.is_some() && chars < 200 && !corrections.is_empty() {
         evidence.push(format!("纠正词：{}", corrections.join("、")));
+    }
+    if prev.is_some() && !pushback.is_empty() {
+        evidence.push(format!("返工信号：{}", pushback.join("、")));
+    }
+    if prev.is_some() && !prior_refs.is_empty() {
+        evidence.push(format!("指向此前要求：{}", prior_refs.join("、")));
     }
     if let Some(p) = prev {
         let calls = p.tool_calls.len();

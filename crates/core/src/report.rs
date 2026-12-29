@@ -473,7 +473,7 @@ impl Report {
         if !self.reviews.is_empty() {
             md.push_str(&format!("- 评审 {} 轮，其中 {} 轮命中缓存。\n", self.reviews.len(), cached));
         }
-        md.push_str("- 疑似返工由规则判定（纠正词 / 上一轮出错 / 追问后短回复），并非精确标注。\n");
+        md.push_str("- 疑似返工由规则判定（纠正词 / 质疑与缺陷信号 / 上一轮出错 / 追问后短回复），并非精确标注。\n");
         md
     }
 }

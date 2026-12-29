@@ -61,7 +61,6 @@ fn fixture_shape_is_well_formed() {
 }
 
 #[test]
-#[ignore = "规则尚未覆盖这类真人反馈（当前检出 0/4）；改 is_rework / attribution 后取消 ignore"]
 fn incident_turns_are_detected_and_attributed() {
     let mut sessions = vec![build_session()];
     let ms = metrics::analyze(&mut sessions);

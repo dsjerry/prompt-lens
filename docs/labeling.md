@@ -76,6 +76,7 @@ python3 scripts/eval-labels.py prompt-lens-labels.csv --json
 `crates/core/tests/incident_cases.rs` 读取校验。
 
 - 期望标签写在 fixture 的 `expected` 里；当前规则覆盖不到时，对应测试用 `#[ignore]` 标注并写明原因。
+- 现有用例：`wanli_woven_cloth.json`（Orca 早期 3D 效果连续返工）、`claude_agent_meter_deck.json`（占比统计漏窗口过滤）、`codex_gowherer_web.json`（改完乱码）。
 - 改完 `is_rework` / `attribution` 后运行：`cargo test -p prompt-lens-core --test incident_cases -- --ignored`，全绿后去掉 `#[ignore]`。
 
 ## 7. 维护约定
