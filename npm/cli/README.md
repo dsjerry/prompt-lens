@@ -45,10 +45,12 @@ opencode plugin add @dsjerry/prompt-lens
 
 # DSH (fully quit DSH first; adjust the dsh path on your system)
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop add @dsjerry/prompt-lens
+  plugin --profile desktop add @dsjerry/prompt-lens@0.1.4
 ```
 
 The DSH plugin declares `engines.dsh: >=0.3.0-rc.2 <0.5.0` (DSH 0.3.0-rc.2 through 0.4.x) and is verified on DSH 0.4.0-rc.1.
+
+> Pin an exact version (e.g. `@0.1.4`) when installing/updating DSH: DSH 0.4's plugin manager follows pnpm's `minimumReleaseAge` release cooldown, so the GUI may skip a freshly published version or install an older one. Installing an exact version via the CLI adds it to `minimumReleaseAgeExclude` in the profile's `pnpm-workspace.yaml` (`~/.dsh/profiles/desktop/pnpm-workspace.yaml`, Windows `%USERPROFILE%\.dsh\profiles\desktop\pnpm-workspace.yaml`). Restart DSH after installing/updating.
 
 Plugins write per-turn summaries to `~/.prompt-lens/inbox/` (override with `PROMPT_LENS_HOME`); `prompt-lens suggest` reads the latest event.
 

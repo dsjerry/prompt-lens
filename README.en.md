@@ -233,8 +233,17 @@ Compatible with DSH 0.3.0-rc.2 through 0.4.x (`engines.dsh: >=0.3.0-rc.2 <0.5.0`
 ```bash
 # macOS; on other systems use your own dsh executable
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-  plugin --profile desktop add @dsjerry/prompt-lens
+  plugin --profile desktop add @dsjerry/prompt-lens@0.1.4
 ```
+
+> Pin an exact version (such as `@0.1.4`) when installing or updating. DSH 0.4's plugin manager follows pnpm's `minimumReleaseAge` release cooldown, so a freshly published version may be skipped or an older version installed by the GUI. Installing an exact version from the CLI records it in the profile's `minimumReleaseAgeExclude` and installs it immediately; with the GUI you can wait out the cooldown, uninstall and install the exact version as prompted, or add it manually to the profile's `pnpm-workspace.yaml`:
+>
+> ```yaml
+> minimumReleaseAgeExclude:
+>   - '@dsjerry/prompt-lens@0.1.4'
+> ```
+>
+> Profile paths: `~/.dsh/profiles/desktop/pnpm-workspace.yaml` on macOS/Linux, `%USERPROFILE%\.dsh\profiles\desktop\pnpm-workspace.yaml` on Windows. Restart DSH after installing or updating.
 
 You can also install the local plugin from the release package or repository (`<pkg>` is the extracted package or repository root):
 
