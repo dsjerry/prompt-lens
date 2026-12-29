@@ -13,6 +13,7 @@ pub fn attribute(turn: &Turn, prev: Option<&Turn>, tm: &TurnMetrics, prev_tm: Op
     let changes = text::change_words(&turn.user_prompt);
     let pushback = text::pushback_phrases(&turn.user_prompt);
     let prior_refs = text::prior_ref_words(&turn.user_prompt);
+    let prior_strong = text::prior_ref_strong(&turn.user_prompt);
     // 合并「纠正词 + 质疑/抱怨」作为返工信号（去重）
     let mut signal: Vec<String> = Vec::new();
     for w in corrections.iter().chain(pushback.iter()) {
@@ -51,7 +52,7 @@ pub fn attribute(turn: &Turn, prev: Option<&Turn>, tm: &TurnMetrics, prev_tm: Op
     }
 
     // 3. 用户明确指向「此前给过的要求」→ 更可能是模型理解/执行偏差
-    if !prior_refs.is_empty() && prev.is_some() {
+    if !prior_refs.is_empty() && (!prior_strong.is_empty() || !signal.is_empty()) && prev.is_some() {
         return Some(Attribution {
             kind: AttrKind::ModelMisread,
             confidence: 0.65,

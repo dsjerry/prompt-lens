@@ -95,7 +95,7 @@ const CORRECTION_WORDS: &[&str] = &[
     "not what", "wrong", "still not", "instead",
 ];
 
-const CHANGE_WORDS: &[&str] = &["另外", "改成", "再加", "现在不要", "换个", "算了", "不用了", "改为", "换成", "顺便", "对了"];
+const CHANGE_WORDS: &[&str] = &["另外", "改成", "再加", "现在不要", "换个", "算了", "不用了", "改为", "换成", "顺便", "对了", "也应该", "也支持"];
 
 pub fn correction_words(s: &str) -> Vec<String> {
     matched_words(s, CORRECTION_WORDS)
@@ -118,30 +118,84 @@ const PUSHBACK_PHRASES: &[&str] = &[
     "怎么回事", "怎么会",
     // 程度 / 可见性抱怨
     "太小", "太大", "太久", "太慢", "有些小", "有些大", "几乎看不", "看不到", "察觉不到",
+    // 缺陷 / 未达预期（第二轮补充：来自真实基准 FN）
+    "没看到", "并没有变", "没变成", "超出", "你确定", "更差", "变差", "太差", "并不好", "效果不好", "不好用",
+    "无法打开", "打不开", "无法选中", "无法通过", "样式问题", "都没有", "不应该", "依然存在", "依然没", "依然不",
+    "反复强调", "反复说过", "一点都没", "毁了", "error[", "error TS", "error:", "build failed", "编译失败",
+    "编译错误",
 ];
 
 /// 指向「此前已给过要求」的措辞：出现时归因更可能是模型理解/执行偏差，而非需求不清
 const PRIOR_REF_WORDS: &[&str] = &[
     "我指的是", "我说的是", "我让你", "我刚才", "我之前", "我给你", "刚才我", "刚才给", "前面我", "我前面", "你直接照搬",
-    "直接照搬", "照搬了", "我发给你的", "发给你",
+    "直接照搬", "照搬了", "我发给你的", "发给你", "我的需求是", "我的要求是",
 ];
 
 pub fn pushback_phrases(s: &str) -> Vec<String> {
-    matched_words(s, PUSHBACK_PHRASES)
+    let mut out = matched_words(s, PUSHBACK_PHRASES);
+    // 「有问题」需要排除普通疑问（有没有问题 / 没问题 / 什么问题）
+    if s.contains("有问题")
+        && !s.contains("有没有问题")
+        && !s.contains("没问题")
+        && !s.contains("什么问题")
+        && !s.contains("哪里有问题")
+        && !out.iter().any(|w| w == "有问题")
+    {
+        out.push("有问题".to_string());
+    }
+    // 「为什么…但是/却…」= 反问式抱怨
+    if (s.contains("为什么") || s.contains("怎么"))
+        && (s.contains("但是") || s.contains("却"))
+        && !out.iter().any(|w| w == "为什么…但是…")
+    {
+        out.push("为什么…但是…".to_string());
+    }
+    // 「效果是有了，但是…」= 部分可用但有缺陷
+    if s.contains("有了") && (s.contains("但是") || s.contains("但")) && !out.iter().any(|w| w == "有了，但是…") {
+        out.push("有了，但是…".to_string());
+    }
+    out
 }
 
 pub fn prior_ref_words(s: &str) -> Vec<String> {
     matched_words(s, PRIOR_REF_WORDS)
 }
 
+/// 强指向：单独出现就说明「之前明确给过要求」（弱指向如“我之前/我刚才”需要配合抱怨信号）
+const PRIOR_REF_STRONG: &[&str] = &["我指的是", "我说的是", "我的需求是", "我的要求是", "你直接照搬", "直接照搬", "照搬了"];
+
+pub fn prior_ref_strong(s: &str) -> Vec<String> {
+    matched_words(s, PRIOR_REF_STRONG)
+}
+
+/// 对等性/补齐要求（「也应该」「也支持」）：算需求追加（scope_change），不当作缺陷
+const PARITY_WORDS: &[&str] = &["也应该", "也支持"];
+
+pub fn parity_words(s: &str) -> Vec<String> {
+    matched_words(s, PARITY_WORDS)
+}
+
 /// 「上一轮产出明显坏了/缺了」的缺陷信号：这类归因通常是模型没接住已给的上下文，不是用户没说清
 const DEFECT_PHRASES: &[&str] = &[
     "乱码", "报错", "出错", "是不是有问题", "坏了", "崩了", "卡死", "白屏", "黑屏", "不见了", "被覆盖", "丢了",
     "没加上", "没有加上", "漏了", "少了", "没带上", "没保存",
+    // 质量缺陷型抱怨（第二轮补充：应归 model_misread，而不是 unclear_prompt）
+    "没有效果", "没效果", "没生效", "不生效", "没作用", "没有作用", "没反应", "没有反应", "没变化", "没变",
+    "并没有变", "没变成", "还是不行", "没解决", "没有解决", "没修复", "没有修复", "依然存在", "有问题",
+    "样式问题", "无法打开", "打不开", "无法选中", "无法通过", "超出", "变差", "更差", "并不好", "效果不好",
+    "一点都没", "毁了", "没看到", "更差", "更差",
+    // 第三轮：真实基准里仍被误判为 unclear_prompt 的缺陷/质疑表达
+    "几乎看不出", "看不出", "没有显示", "没显示", "依然不", "依然没", "错了", "搞错", "还是没有",
+    "你确定", "没有能力", "为什么要", "为什么不是", "为什么还", "为什么这么", "error[", "error:", "build failed",
+    "编译失败", "编译错误", "不应该", "都没有",
 ];
 
 pub fn defect_phrases(s: &str) -> Vec<String> {
-    matched_words(s, DEFECT_PHRASES)
+    let mut out = matched_words(s, DEFECT_PHRASES);
+    if s.contains("有了") && (s.contains("但是") || s.contains("但")) && !out.iter().any(|w| w == "有了，但是…") {
+        out.push("有了，但是…".to_string());
+    }
+    out
 }
 
 const SELF_CORRECTION_WORDS: &[&str] = &["抱歉", "我刚才", "错了，", "sorry", "my mistake", "actually,", "wait,", "让我重新"];
