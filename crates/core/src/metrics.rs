@@ -126,8 +126,14 @@ pub fn is_rework(turn: &Turn, prev: Option<&Turn>) -> (bool, Vec<String>) {
         let errs = p.tool_errors();
         if p.outcome == Outcome::Error || (calls > 0 && errs * 2 >= calls) {
             // 上一轮出错后，用户要么重申任务，要么换说法；纯寒暄已在上面排除
-            // 只在「用户明显在回应上一轮」时才算：有纠正/抱怨/指向信号、内容相似，或者是很短的重发
-            if !evidence.is_empty() || similar(&p.user_prompt, &turn.user_prompt) || chars < 25 {
+            // 只在「用户明显在回应上一轮」时才算：有纠正/抱怨/指向信号、内容相似，或者是重发动作
+            // 疑问句（“我已经安装了吗？”）不算重发；很短的非疑问句、或带重试动作词的短句才算
+            let q = text::is_question(&turn.user_prompt);
+            let action = text::reissue_action(&turn.user_prompt);
+            if !evidence.is_empty()
+                || similar(&p.user_prompt, &turn.user_prompt)
+                || (!q && (chars < 25 || (chars < 45 && action)))
+            {
                 evidence.push(format!("上一轮出错或工具半数失败（{errs}/{calls}），用户再次发起"));
             }
         }

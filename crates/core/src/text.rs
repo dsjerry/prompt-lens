@@ -123,7 +123,8 @@ const PUSHBACK_PHRASES: &[&str] = &[
     "没看到", "并没有变", "没变成", "超出了", "你确定", "更差", "变差", "太差", "并不好", "效果不好", "不好用",
     "无法打开", "打不开", "无法选中", "无法通过", "样式问题", "依然存在", "依然没", "依然不",
     "反复强调", "反复说过", "一点都没", "毁了", "error[", "error TS", "error:", "build failed", "编译失败",
-    "编译错误",
+    "编译错误", "Refused to create", "Content-Security-Policy", "Uncaught", "TypeError", "ReferenceError",
+    "SyntaxError", "闪退", "自动退出", "崩溃", "不应该出现", "都没有进行",
 ];
 
 /// 指向「此前已给过要求」的措辞：出现时归因更可能是模型理解/执行偏差，而非需求不清
@@ -155,7 +156,28 @@ pub fn pushback_phrases(s: &str) -> Vec<String> {
     if s.contains("有了") && (s.contains("但是") || s.contains("但")) && !out.iter().any(|w| w == "有了，但是…") {
         out.push("有了，但是…".to_string());
     }
+    // 疑问句里的「卡住/不行」多半在问状态或兼容性，不算抱怨
+    if is_question(s) {
+        out.retain(|w| !matches!(w.as_str(), "卡住" | "卡死" | "不行"));
+    }
     out
+}
+
+/// 疑问句 / 追问语气
+pub fn is_question(s: &str) -> bool {
+    let t = s.trim_end();
+    if t.ends_with('？') || t.ends_with('?') || t.ends_with('吗') {
+        return true;
+    }
+    ["能不能", "能否", "可不可以", "是否", "如何"].iter().any(|w| s.contains(w))
+}
+
+/// 上一轮出错后，本轮像是在「重新让模型动手」的动作词
+pub fn reissue_action(s: &str) -> bool {
+    ["再试", "重试", "重新", "继续", "创建", "加上", "添加", "修改", "修复", "跑", "运行", "执行", "试一下",
+     "改一下", "写一个", "做一个", "给我"]
+        .iter()
+        .any(|w| s.contains(w))
 }
 
 pub fn prior_ref_words(s: &str) -> Vec<String> {
@@ -191,6 +213,9 @@ const DEFECT_PHRASES: &[&str] = &[
     "编译失败", "编译错误",
     // 第四轮：常见布局/渲染缺陷反馈
     "不对", "没有居中", "没居中", "一片黑", "一片黑色",
+    // 浏览器/运行时错误与稳定性
+    "Refused to create", "Content-Security-Policy", "Uncaught", "TypeError", "ReferenceError", "SyntaxError",
+    "闪退", "自动退出", "崩溃", "crash", "不应该出现", "都没有进行",
 ];
 
 pub fn defect_phrases(s: &str) -> Vec<String> {
@@ -201,6 +226,12 @@ pub fn defect_phrases(s: &str) -> Vec<String> {
     }
     if s.contains("有了") && (s.contains("但是") || s.contains("但")) && !out.iter().any(|w| w == "有了，但是…") {
         out.push("有了，但是…".to_string());
+    }
+    if (s.contains("为什么") || s.contains("怎么"))
+        && (s.contains("但是") || s.contains("却"))
+        && !out.iter().any(|w| w == "为什么…但是…")
+    {
+        out.push("为什么…但是…".to_string());
     }
     out
 }
