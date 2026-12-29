@@ -107,7 +107,6 @@ pub fn is_rework(turn: &Turn, prev: Option<&Turn>) -> (bool, Vec<String>) {
     let pushback = text::pushback_phrases(&turn.user_prompt);
     let prior_refs = text::prior_ref_words(&turn.user_prompt);
     let prior_strong = text::prior_ref_strong(&turn.user_prompt);
-    let parity = text::parity_words(&turn.user_prompt);
     // 寒暄 / "继续" 不算返工
     if text::is_greeting(&turn.user_prompt) {
         return (false, evidence);
@@ -121,9 +120,6 @@ pub fn is_rework(turn: &Turn, prev: Option<&Turn>) -> (bool, Vec<String>) {
     // 强指向单独成立；弱指向（我之前/我刚才/我给你）必须配合纠正或抱怨信号，避免把普通长提案误判成返工
     if prev.is_some() && !prior_refs.is_empty() && (!prior_strong.is_empty() || !corrections.is_empty() || !pushback.is_empty()) {
         evidence.push(format!("指向此前要求：{}", prior_refs.join("、")));
-    }
-    if prev.is_some() && !parity.is_empty() {
-        evidence.push(format!("对等性追加：{}", parity.join("、")));
     }
     if let Some(p) = prev {
         let calls = p.tool_calls.len();

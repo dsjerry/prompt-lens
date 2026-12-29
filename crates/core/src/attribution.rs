@@ -10,7 +10,6 @@ pub fn attribute(turn: &Turn, prev: Option<&Turn>, tm: &TurnMetrics, prev_tm: Op
         return None;
     }
     let corrections = text::correction_words(&turn.user_prompt);
-    let changes = text::change_words(&turn.user_prompt);
     let pushback = text::pushback_phrases(&turn.user_prompt);
     let prior_refs = text::prior_ref_words(&turn.user_prompt);
     let prior_strong = text::prior_ref_strong(&turn.user_prompt);
@@ -20,15 +19,6 @@ pub fn attribute(turn: &Turn, prev: Option<&Turn>, tm: &TurnMetrics, prev_tm: Op
         if !signal.contains(w) {
             signal.push(w.clone());
         }
-    }
-
-    // 1. 用户在改需求：有变更词、且没有纠正/质疑信号
-    if !changes.is_empty() && signal.is_empty() {
-        return Some(Attribution {
-            kind: AttrKind::ScopeChange,
-            confidence: 0.8,
-            evidence: vec![format!("本轮含变更词：{}，未含纠正/质疑信号", changes.join("、"))],
-        });
     }
 
     // 2. 上一轮工具半数失败 / 上一轮以 error 结束
@@ -116,31 +106,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scope_change() {
+    fn scope_change_is_not_rework() {
         let prev = Turn::new(0);
         let mut cur = Turn::new(1);
         cur.user_prompt = "另外再加一个导出按钮".to_string();
-        let tm = TurnMetrics {
-            turn_index: 1,
-            is_rework: true,
-            rework_evidence: vec![],
-            prompt_chars: 10,
-            has_path: false,
-            has_code: false,
-            has_acceptance: false,
-            is_large_task: false,
-            assistant_chars: 0,
-            tool_calls: 0,
-            tool_errors: 0,
-            tool_retries: 0,
-            self_corrections: 0,
-            asked_clarification: false,
-            outcome: Outcome::Unknown,
-            usage: Default::default(),
-            duration_ms: None,
-            attribution: None,
-        };
-        let a = attribute(&cur, Some(&prev), &tm, None).unwrap();
-        assert_eq!(a.kind, AttrKind::ScopeChange);
+        let (rw, ev) = crate::metrics::is_rework(&cur, Some(&prev));
+        assert!(!rw, "主动追加需求不应算返工，evidence={ev:?}");
     }
 }

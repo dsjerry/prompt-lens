@@ -22,8 +22,8 @@ prompt-lens sample --source claude-code,codex --since 30d --n 120 --seed 7 --out
 
 | 列 | 取值 | 说明 |
 |---|---|---|
-| `label_rework` | `yes` / `no` | 这一轮是否属于「需要解释用户为什么又说了一遍」的轮次：对上一轮结果不满意、纠错重述、上一轮出错后重新发起，或在上一轮基础上追加/变更需求。寒暄、确认、回答追问、新任务、纯提问、执行命令（commit/push 等）记 `no` |
-| `label_attribution` | `unclear_prompt` / `model_misread` / `tool_failure` / `scope_change` / `none` | 返工的**主要原因**；`label_rework=no` 时留空或填 `none` |
+| `label_rework` | `yes` / `no` | 这一轮是否属于「需要解释用户为什么又说了一遍」的返工：对上一轮结果不满意、纠错重述、指出上一轮产出有缺陷、上一轮出错后重新发起。寒暄、确认、回答追问、纯提问、全新任务、**主动追加/变更需求（正常迭代）**、执行命令（commit/push 等）记 `no` |
+| `label_attribution` | `unclear_prompt` / `model_misread` / `tool_failure` / `none` | 返工的**主要原因**；`label_rework=no` 时留空或填 `none`。追加/变更需求（scope_change）不算返工，不参与此项 |
 | `label_note` | 自由文本 | 拿不准时的理由，便于复核 |
 
 参考列（不要改）：`rule_rework`、`rule_attribution`、`rule_confidence`、`rule_signals`，以及上下文
@@ -36,10 +36,11 @@ prompt-lens sample --source claude-code,codex --since 30d --n 120 --seed 7 --out
 按下面顺序判断，命中即停：
 
 1. **`tool_failure`**：上一轮以报错结束，或上一轮工具调用有失败（尤其是半数以上失败），本轮重新发起本质是在绕过环境/工具问题。
-2. **`scope_change`**：用户没有否定上一轮结果，而是主动追加或改变需求（「再加一个…」「换成…」）——正常迭代，不算质量问题，但仍计入返工候选以便与规则的四类对齐。
-3. **`model_misread`**：上一轮指令已经写清了目标、约束、验收条件或给了路径/代码，模型仍然做偏、漏做或违反约束。
-4. **`unclear_prompt`**：上一轮指令太短/缺约束/缺验收条件/没说不要动什么，导致模型只能猜，用户本轮补充或纠正。
-5. **`none`**：确认是返工但证据不足以归入以上四类。
+2. **`model_misread`**：上一轮指令已经写清了目标、约束、验收条件或给了路径/代码，模型仍然做偏、漏做或违反约束。
+3. **`unclear_prompt`**：上一轮指令太短/缺约束/缺验收条件/没说不要动什么，导致模型只能猜，用户本轮补充或纠正。
+4. **`none`**：确认是返工但证据不足以归入以上三类。
+
+**不算返工的情况**：主动追加或变更需求（`scope_change`，如「再加一个…」「也应该支持…」）属于正常迭代，记 `no`；规则若给出 `scope_change` 归因，也只算「需求变更」提示，不计入返工率。
 
 边界提示：
 - 只看「本轮 + 上一轮」这两轮，不要结合整个会话的后续走向倒推。
@@ -66,7 +67,7 @@ python3 scripts/eval-labels.py prompt-lens-labels.csv --json
 
 输出包含：
 - 返工检出：TP/FP/FN/TN、Precision / Recall / F1（random 层决定召回，rework 层决定精度）；
-- 归因一致度：覆盖率、规则给出归因时的准确率、整体准确率、四类混淆矩阵、各类 P/R/F1。
+- 归因一致度：覆盖率、规则给出归因时的准确率、整体准确率、三类混淆矩阵、各类 P/R/F1。
 
 未标注完也可以运行，只统计已标注行并显示进度。样本 < 50 行时数字只作方向参考。
 

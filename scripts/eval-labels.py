@@ -7,7 +7,7 @@
 
 输入是 `prompt-lens sample` 导出的 CSV，需要你先人工填好：
   - label_rework      yes / no
-  - label_attribution unclear_prompt | model_misread | tool_failure | scope_change | none
+  - label_attribution unclear_prompt | model_misread | tool_failure | none
                       （label_rework=no 时留空即可；label_rework=yes 时至少填一类）
   - label_note        可选备注
 
@@ -19,12 +19,11 @@ import json
 import sys
 from collections import Counter
 
-LABELS = ["unclear_prompt", "model_misread", "tool_failure", "scope_change"]
+LABELS = ["unclear_prompt", "model_misread", "tool_failure"]
 LABEL_ZH = {
     "unclear_prompt": "需求不清",
     "model_misread": "模型理解偏差",
     "tool_failure": "工具失败",
-    "scope_change": "需求变更",
     "none": "未归因",
     "missing": "规则未给出",
 }
@@ -32,12 +31,10 @@ ALIASES = {
     "需求不清": "unclear_prompt",
     "模型理解偏差": "model_misread",
     "工具失败": "tool_failure",
-    "需求变更": "scope_change",
     "未归因": "none",
     "unclear": "unclear_prompt",
     "misread": "model_misread",
     "tool": "tool_failure",
-    "scope": "scope_change",
 }
 YES = {"yes", "y", "1", "true", "是", "返工"}
 NO = {"no", "n", "0", "false", "否", "非返工"}
@@ -125,7 +122,7 @@ def main():
             given += 1
             if pred_key == truth:
                 correct += 1
-    # 覆盖率按全部人工返工行（含 label=scope 的）计算
+    # 覆盖率按全部人工返工行计算
     truth_rework_total = sum(1 for _, truth_rw, _ in labeled if truth_rw)
     attr_p, attr_r, attr_f = prf(correct, given - correct, len(truth_attr_rows) - correct)
 
