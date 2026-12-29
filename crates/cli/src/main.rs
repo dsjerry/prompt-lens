@@ -89,8 +89,8 @@ struct UninstallArgs {
 
 #[derive(Args, Clone)]
 struct ScanArgs {
-    /// 数据来源，逗号分隔：dsh,opencode,claude-code,codex,gemini-cli,cursor,generic
-    #[arg(long, value_delimiter = ',', default_value = "dsh,opencode,claude-code,codex,gemini-cli,cursor,generic")]
+    /// 数据来源，逗号分隔：dsh,opencode,claude-code,codex,gemini-cli,cursor,zcode,generic
+    #[arg(long, value_delimiter = ',', default_value = "dsh,opencode,claude-code,codex,gemini-cli,cursor,zcode,generic")]
     source: Vec<String>,
     /// 只看最近一段：30d / 12h / all
     #[arg(long, default_value = "all")]
@@ -123,8 +123,8 @@ struct ScanArgs {
 
 #[derive(Args, Clone)]
 struct SampleArgs {
-    /// 数据来源，逗号分隔：dsh,opencode,claude-code,codex,gemini-cli,cursor,generic
-    #[arg(long, value_delimiter = ',', default_value = "dsh,opencode,claude-code,codex,gemini-cli,cursor,generic")]
+    /// 数据来源，逗号分隔：dsh,opencode,claude-code,codex,gemini-cli,cursor,zcode,generic
+    #[arg(long, value_delimiter = ',', default_value = "dsh,opencode,claude-code,codex,gemini-cli,cursor,zcode,generic")]
     source: Vec<String>,
     /// 只看最近一段：30d / 12h / all
     #[arg(long, default_value = "all")]
@@ -260,7 +260,7 @@ fn run_scan(args: &ScanArgs) -> Result<ScanResult> {
     let (adapters, unknown) = registry::by_ids(&args.source);
     let mut notes = Vec::new();
     for u in unknown {
-        notes.push(format!("未知来源 {u}，已忽略（可选：dsh, opencode, claude-code, codex, gemini-cli, cursor, generic）"));
+        notes.push(format!("未知来源 {u}，已忽略（可选：dsh, opencode, claude-code, codex, gemini-cli, cursor, zcode, generic）"));
     }
     let mut sessions: Vec<Session> = Vec::new();
     let mut errors: Vec<String> = Vec::new();

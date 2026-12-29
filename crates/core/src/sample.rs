@@ -77,6 +77,7 @@ const HARNESS_MARKERS: &[&str] = &[
     "[Orca",
     "[IMPORTANT",
     "[Conversation context",
+    "<turn_aborted",
 ];
 
 /// 少于这个字数（压成单行后）视为寒暄/确认/短语令，不进入标注集

@@ -306,6 +306,15 @@ pub fn parse_jsonl(reader: impl BufRead, source: &str, id: &str, path: &str, max
                     session.turns.push(Turn::new(0));
                 }
                 let ti = session.turns.len() - 1;
+                // Claude Code 把 API 失败也写成一条 assistant 消息（isApiErrorMessage=true，模型名 <synthetic>），
+                // 不计入正文、也不能算本轮完成——标记为 Error，否则余额不足/429 会被报告成「一切正常」。
+                if v["isApiErrorMessage"].as_bool().unwrap_or(false) {
+                    if let Some(t) = ts {
+                        session.turns[ti].ended_at = Some(t);
+                    }
+                    session.turns[ti].outcome = prompt_lens_core::schema::Outcome::Error;
+                    continue;
+                }
                 if let Some(m) = msg["model"].as_str() {
                     if session.model.is_none() {
                         session.model = Some(m.to_string());
@@ -603,4 +612,17 @@ mod tests {
         assert!(s.warnings.is_empty());
         assert!(elapsed < Duration::from_secs(10), "1 万行解析耗时过长：{elapsed:?}");
     }
+
+    #[test]
+    fn api_error_assistant_message_marks_turn_error() {
+        let input = concat!(
+            r#"{"type":"user","uuid":"u1","parentUuid":null,"sessionId":"s","cwd":"/tmp/demo","timestamp":"2026-10-04T13:00:00Z","message":{"role":"user","content":"修一下按钮"}}"#, "\n",
+            r#"{"type":"assistant","uuid":"a1","parentUuid":"u1","timestamp":"2026-10-04T13:00:05Z","isApiErrorMessage":true,"message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"API Error: Request rejected (429)"}],"usage":{"input_tokens":0,"output_tokens":0}}}"#, "\n"
+        );
+        let s = parse_jsonl(input.as_bytes(), "claude-code", "s", "s.jsonl", 1000);
+        assert_eq!(s.turns.len(), 1);
+        assert_eq!(s.turns[0].outcome, Outcome::Error);
+        assert!(s.turns[0].assistant_text.is_empty());
+    }
+
 }

@@ -1,6 +1,6 @@
 # PromptLens
 
-**A cross-CLI AI collaboration quality analyzer.** It scans local session history from DSH / OpenCode / Claude Code / Codex CLI / Gemini CLI / Cursor, treats each turn as a unit of **user instruction + assistant response + tool results**, and outputs deterministic metrics, likely-rework attribution, optional LLM reviews, and copy-ready rewrite/rule snippets.
+**A cross-CLI AI collaboration quality analyzer.** It scans local session history from DSH / OpenCode / Claude Code / Codex CLI / ZCode / Gemini CLI / Cursor, treats each turn as a unit of **user instruction + assistant response + tool results**, and outputs deterministic metrics, likely-rework attribution, optional LLM reviews, and copy-ready rewrite/rule snippets.
 
 [简体中文](README.md) | [English](README.en.md)
 
@@ -36,6 +36,7 @@ Core design:
 | **Claude Code** | `~/.claude/projects/**/*.jsonl` | `hook` + `init` | Verified, implemented |
 | **Codex CLI** | `~/.codex/sessions/**/rollout-*.jsonl` | `hook` + `init` | Verified, implemented |
 | Gemini CLI | Best-effort file parsing | — | Needs real sample calibration |
+| **ZCode** | `~/.zcode/cli/db/db.sqlite` (read-only SQLite; skips subagent sessions and runtime injections) | — | Verified on a real database (25 root sessions / 491 turns) |
 | Cursor | Best-effort file parsing | — | Needs real sample calibration |
 | generic | Any jsonl passed via `--path` | — | Fallback (unnormalized) |
 
@@ -186,7 +187,7 @@ Troubleshooting: if `suggest` prints nothing, check whether `<root>/inbox/` has 
 Shared options (`scan` / `review` / `rules`):
 
 ```text
---source <csv>         dsh,opencode,claude-code,codex,gemini-cli,cursor,generic (all by default)
+--source <csv>         dsh,opencode,claude-code,codex,zcode,gemini-cli,cursor,generic (all by default)
 --since <30d|12h|all>  Time window (all by default)
 --project <substr>     Project name filter
 --path <file-or-dir>   Explicit path for the generic source; repeatable
@@ -296,7 +297,7 @@ See [`plugins/opencode/README.md`](plugins/opencode/README.md) (plugin loading, 
 
 ```text
 crates/core       schema / adapter trait / metrics / attribution / review / report / html / rules / sample
-crates/adapters   dsh / opencode / claude-code / codex / gemini-cli / cursor / generic
+crates/adapters   dsh / opencode / claude-code / codex / zcode / gemini-cli / cursor / generic
 crates/cli        prompt-lens binary (scan / review / rules / suggest / hook / init / uninstall / doctors)
 plugins/dsh       DSH plugin: host slash commands + browser-side rich cards
 plugins/opencode  OpenCode bridge plugin: events → inbox

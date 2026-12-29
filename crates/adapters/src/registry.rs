@@ -8,6 +8,7 @@ pub fn all() -> Vec<Box<dyn Adapter>> {
         Box::new(crate::codex::CodexAdapter),
         Box::new(crate::gemini::GeminiAdapter),
         Box::new(crate::cursor::CursorAdapter),
+        Box::new(crate::zcode::ZcodeAdapter),
         Box::new(crate::generic::GenericAdapter),
     ]
 }
@@ -24,6 +25,7 @@ pub fn by_ids(ids: &[String]) -> (Vec<Box<dyn Adapter>>, Vec<String>) {
             "codex" => chosen.push(Box::new(crate::codex::CodexAdapter)),
             "gemini-cli" | "gemini" => chosen.push(Box::new(crate::gemini::GeminiAdapter)),
             "cursor" => chosen.push(Box::new(crate::cursor::CursorAdapter)),
+            "zcode" => chosen.push(Box::new(crate::zcode::ZcodeAdapter)),
             "generic" => chosen.push(Box::new(crate::generic::GenericAdapter)),
             other => unknown.push(other.to_string()),
         }
@@ -38,7 +40,7 @@ mod tests {
     #[test]
     fn registry_contains_all_sources() {
         let ids: Vec<&str> = all().iter().map(|a| a.id()).collect();
-        for expected in ["dsh", "opencode", "claude-code", "codex", "gemini-cli", "cursor", "generic"] {
+        for expected in ["dsh", "opencode", "claude-code", "codex", "gemini-cli", "cursor", "zcode", "generic"] {
             assert!(ids.contains(&expected), "missing {expected} in {ids:?}");
         }
         let (chosen, unknown) = by_ids(&[

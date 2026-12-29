@@ -81,3 +81,13 @@
 - `state.vscdb` 为 VS Code 风格 SQLite：`ItemTable(key, value)`，只读打开（`SQLITE_OPEN_READ_ONLY`）。适配器在所有含 JSON 的 value 中寻找「最像消息列表」的数组（键名提示 `messages` / `bubbles` / `conversation` / `history` / `chat` / `turns` 等，或元素同时有 role/type 与 text/content），取元素最多的一个；同一工作区目录下的 `workspace.json` 的 `folder` 字段用于推断项目名。
 - 猜测的消息字段：`role`/`type`/`sender`（`user`/`human`/`1` → 用户，`assistant`/`ai`/`bot`/`2` → 助手）；正文 `text` / `content` / `message` / `value`；`usage` / `tokens` 里 `input`/`output`/`cacheRead` 等；`toolCalls` / `toolInfo` 的 `name`/`status`/`error`/`result`。
 - 限制：Cursor 闭源，**没有真实会话数据核对**，格式随时可能变化；无法识别结构时只产出 warning 与空会话（CLI 会跳过空轮次会话）；`state.vscdb` 中若有多个聊天数组只取最大的一份，可能遗漏其它会话；JSON/JSONL 支持 `max_lines` 截断，坏行/缺字段计数，不 panic。
+
+## ZCode（zcode cli db.sqlite）
+
+- 路径：`~/.zcode/cli/db/db.sqlite`（SQLite，WAL；同目录 `-wal` / `-shm`）。
+- 关键表：`session`、`message`、`part`、`turn_usage`、`tool_usage`（还有 workflow / 敏感设置表，适配器不读取）。
+- `session`：`id, parent_id, directory, title, time_created, time_updated, last_outcome`。**`parent_id` 非空是 subagent 子会话，默认跳过**。
+- `message.data`(JSON)：`role=user|assistant`；user 消息 `semantics.kind=user_prompt`（`origin=real_user`）才是真人输入，`todo_reminder / background_notification / system_reminder / fork_notice` 为运行时注入。assistant 带 `modelID`、`tokens{input,output,reasoning,cache{read,write}}`、`time{created,completed}`。
+- `part.data`(JSON)：`type=text|reasoning|tool|step-start|step-finish|...`；`tool` 带 `tool`、`state{status,input,output,error,time{start,end}}`。工具失败以 part 为准（`tool_usage` 表不完整，且 `turn_usage.tool_error_count` 恒为 0）。
+- `turn_usage`：按 `user_message_id` 对齐每轮 `status=completed|error|cancelled`、tokens、`duration_ms`；老会话可能没有对应行（适配器回退到 message tokens 与 Outcome::Unknown）。
+- 实测（2026-12，一份 148 MB 库）：53 会话（28 个 subagent）/ 25 根会话；536 条 user_prompt、315 条 turn_usage；6558 次工具调用（180 次 error）。

@@ -1,6 +1,6 @@
 # PromptLens
 
-**跨 CLI 的 AI 协作质量诊断器**：扫描本机 DSH / OpenCode / Claude Code / Codex CLI / Gemini CLI / Cursor 的历史会话，把每一轮「用户指令 + 模型回答 + 工具结果」作为分析单元，输出确定性指标、疑似返工归因、LLM 评审与可粘贴的改写/规则片段。
+**跨 CLI 的 AI 协作质量诊断器**：扫描本机 DSH / OpenCode / Claude Code / Codex CLI / ZCode / Gemini CLI / Cursor 的历史会话，把每一轮「用户指令 + 模型回答 + 工具结果」作为分析单元，输出确定性指标、疑似返工归因、LLM 评审与可粘贴的改写/规则片段。
 
 [简体中文](README.md) | [English](README.en.md)
 
@@ -36,6 +36,7 @@
 | **Claude Code** | `~/.claude/projects/**/*.jsonl` | `hook` + `init` | 已核对，已实现 |
 | **Codex CLI** | `~/.codex/sessions/**/rollout-*.jsonl` | `hook` + `init` | 已核对，已实现 |
 | Gemini CLI | 文件解析（best-effort） | — | 待真实样本校准 |
+| **ZCode** | `~/.zcode/cli/db/db.sqlite`（SQLite 只读；跳过 subagent 子会话与运行时注入） | — | 已在真实库核对（25 个根会话 / 491 轮） |
 | Cursor | 文件解析（best-effort） | — | 待真实样本校准 |
 | generic | `--path` 指定任意 jsonl | — | 兜底（未归一化） |
 
@@ -186,7 +187,7 @@ prompt-lens suggest --json
 共用参数（`scan` / `review` / `rules`）：
 
 ```text
---source <csv>         dsh,opencode,claude-code,codex,gemini-cli,cursor,generic（默认全部）
+--source <csv>         dsh,opencode,claude-code,codex,zcode,gemini-cli,cursor,generic（默认全部）
 --since <30d|12h|all>  时间范围（默认 all）
 --project <子串>       项目名过滤
 --path <文件或目录>    generic 来源显式路径，可多次
@@ -296,7 +297,7 @@ Windows 插件目录通常为 `%USERPROFILE%\.config\opencode\plugins\`（以 Op
 
 ```text
 crates/core       schema / adapter trait / metrics / attribution / review / report / html / rules / sample
-crates/adapters   dsh / opencode / claude-code / codex / gemini-cli / cursor / generic
+crates/adapters   dsh / opencode / claude-code / codex / zcode / gemini-cli / cursor / generic
 crates/cli        prompt-lens 二进制（scan / review / rules / suggest / hook / init / uninstall / doctors）
 plugins/dsh       DSH 插件：Host 斜杠命令 + 浏览器端富文本卡片
 plugins/opencode  OpenCode 插件桥接：事件 → inbox

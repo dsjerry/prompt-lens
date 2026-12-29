@@ -25,6 +25,12 @@ fn root() -> Result<PathBuf, String> {
         .ok_or_else(|| "HOME / USERPROFILE 未设置".to_string())
 }
 
+fn archived_root() -> Result<PathBuf, String> {
+    text::home_dir()
+        .map(|h| h.join(".codex").join("archived_sessions"))
+        .ok_or_else(|| "HOME / USERPROFILE 未设置".to_string())
+}
+
 /// 递归查找 `rollout-*.jsonl`（不跟随符号链接，限制深度避免异常目录）
 pub fn list_files(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -88,13 +94,32 @@ impl Adapter for CodexAdapter {
     }
 
     fn detect(&self) -> Result<DetectResult, String> {
-        let r = root()?;
-        Ok(detect_at(&r))
+        let mut roots_found = Vec::new();
+        let mut count = 0usize;
+        for r in [root()?, archived_root()?] {
+            if r.is_dir() {
+                count += list_files(&r).len();
+                roots_found.push(r.display().to_string());
+            }
+        }
+        let installed = !roots_found.is_empty();
+        Ok(DetectResult {
+            installed,
+            roots: if installed { roots_found } else { vec![root()?.display().to_string()] },
+            note: if installed { Some(format!("{count} 个 rollout 会话文件")) } else { Some("未找到 ~/.codex/sessions".to_string()) },
+        })
     }
 
     fn list(&self, opts: &ScanOptions) -> Result<Vec<RawSession>, String> {
-        let r = root()?;
-        list_at(&r, opts)
+        // sessions/（活跃）与 archived_sessions/（归档）都在 Codex 的本地数据里，必须一起扫
+        let mut out = list_at(&root()?, opts)?;
+        let archived = archived_root()?;
+        if archived.is_dir() {
+            out.extend(list_at(&archived, opts)?);
+        }
+        out.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms).then(a.key.cmp(&b.key)));
+        out.dedup_by(|a, b| a.key == b.key);
+        Ok(out)
     }
 
     fn parse(&self, raw: &RawSession, opts: &ScanOptions) -> Result<Session, String> {
@@ -120,6 +145,22 @@ fn is_noise(s: &str) -> bool {
         || t.starts_with("<local-command")
         || t.starts_with("Caveat:")
         || t.starts_with("# AGENTS.md")
+        || t.starts_with("<turn_aborted>")
+}
+
+/// Codex 的 VS Code 扩展会在用户消息前包一段 IDE 上下文：只保留 "## My request for Codex:" 之后的正文，
+/// 否则 ~200 字的上下文前缀会把 prompt 撑长，直接影响 is_rework 的字数阈值与抽样去重。
+fn strip_ide_context(s: &str) -> &str {
+    const MARK: &str = "## My request for Codex:";
+    if s.trim_start().starts_with("# Context from my IDE setup:") {
+        if let Some(pos) = s.find(MARK) {
+            let rest = &s[pos + MARK.len()..];
+            if !rest.trim().is_empty() {
+                return rest.trim_start();
+            }
+        }
+    }
+    s
 }
 
 /// 提取 message.content / item.content 中的文本（兼容字符串与块数组）
@@ -281,6 +322,7 @@ impl Parser {
     }
 
     fn add_user(&mut self, text: &str, ts: Option<i64>) {
+        let text = strip_ide_context(text);
         let joined = text.trim();
         if joined.is_empty() || is_noise(joined) {
             return;
@@ -894,4 +936,15 @@ mod tests {
         assert_eq!(s.usage.output, 150);
         assert!(s.warnings.is_empty(), "warnings: {:?}", s.warnings);
     }
+
+    #[test]
+    fn strips_ide_context_wrapper_and_turn_aborted_noise() {
+        assert_eq!(
+            strip_ide_context("# Context from my IDE setup:\n\n## Active file: a\n## My request for Codex: 运行一次 lint"),
+            "运行一次 lint"
+        );
+        assert_eq!(strip_ide_context("普通请求"), "普通请求");
+        assert!(is_noise("<turn_aborted> The user interrupted the previous turn on purpose."));
+    }
+
 }
