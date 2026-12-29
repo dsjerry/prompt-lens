@@ -130,13 +130,10 @@ pub fn is_rework(turn: &Turn, prev: Option<&Turn>) -> (bool, Vec<String>) {
         let errs = p.tool_errors();
         if p.outcome == Outcome::Error || (calls > 0 && errs * 2 >= calls) {
             // 上一轮出错后，用户要么重申任务，要么换说法；纯寒暄已在上面排除
-            if !evidence.is_empty() || chars >= 10 || similar(&p.user_prompt, &turn.user_prompt) {
+            // 只在「用户明显在回应上一轮」时才算：有纠正/抱怨/指向信号、内容相似，或者是很短的重发
+            if !evidence.is_empty() || similar(&p.user_prompt, &turn.user_prompt) || chars < 25 {
                 evidence.push(format!("上一轮出错或工具半数失败（{errs}/{calls}），用户再次发起"));
             }
-        }
-        let prev_tm = turn_metrics(p, None);
-        if prev_tm.asked_clarification && chars < 30 && !text::is_greeting(&p.user_prompt) {
-            evidence.push("上一轮模型在追问，本轮用户只回了很短一句".to_string());
         }
     }
     (!evidence.is_empty(), evidence)
