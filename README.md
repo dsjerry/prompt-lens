@@ -131,7 +131,9 @@ prompt-lens sample --since 30d --n 150 --out prompt-lens-labels.csv   # 全量�
 python3 scripts/eval-labels.py prompt-lens-labels.csv                 # 填完 label_* 后跑评估
 ```
 
-导出的 CSV 包含脱敏后的用户指令/模型摘录/工具摘要与规则判定，人工填 `label_rework`（yes/no）与 `label_attribution`（四类之一），评估脚本输出返工检出 P/R/F1、归因覆盖率、准确率与混淆矩阵。标注口径见 [`docs/labeling.md`](docs/labeling.md)。
+导出的 CSV 包含脱敏后的用户指令/模型摘录/工具摘要与规则判定，填 `label_rework`（yes/no）与 `label_attribution`（`unclear_prompt` / `model_misread` / `tool_failure` / `none`；主动追加/变更需求属正常迭代，记 no 不计返工），评估脚本输出返工检出 P/R/F1、归因覆盖率、准确率与混淆矩阵。标注口径与评测记录见 [`docs/labeling.md`](docs/labeling.md)。
+
+> **评测现状（如实说明）**：3 个真实返工 golden fixture 全部通过。另有 LLM 预标注 + codex 交叉标注（**未人工复核**）的三套样本：120 条调参集上规则 P≈96%、R≈98%；60 条交叉集 P≈97%、R≈97%；但在**完全未参与调参的新留出集**（60 条，10 条规则已标 + 50 条随机）上只有 P≈91%、R≈44%——规则明显偏保守、召回不足，正在继续补缺陷表述信号。不要把调参集数字当对外准确率。
 
 ## 在 Claude Code / Codex 中使用
 
